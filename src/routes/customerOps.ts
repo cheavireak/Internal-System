@@ -19,7 +19,7 @@ const upload = multer({ dest: "uploads/" });
 
 router.get("/summary", authenticate, async (req: any, res) => {
   const { startDate, endDate } = req.query;
-  const customers = await db.prepare("SELECT id, customer_name, pipeline_stage, status, create_date, last_update, is_imported, stage_updated_at FROM customers WHERE deleted_at IS NULL").all() as any[];
+  const customers = await db.prepare("SELECT id, customer_name, pipeline_stage, status, create_date, last_update, is_imported, stage_updated_at, date_have_traffic, COALESCE(api_requests, 0) as api_requests, COALESCE(is_silent, false) as is_silent FROM customers WHERE deleted_at IS NULL").all() as any[];
   console.log("DEBUG: Summary route - customers count:", customers.length);
 
   const intervals: any[] = [];
@@ -90,6 +90,15 @@ router.get("/summary", authenticate, async (req: any, res) => {
     toProduction: [] as any[]
   };
 
+  let pipelineTotalCustomers = 0;
+  let pipelineTotalApiRequests = 0;
+  const goLiveCustomers: any[] = [];
+  const pendingDelayCustomers: any[] = [];
+  const cancelLostCustomers: any[] = [];
+  const newIntPendingCustomers: any[] = [];
+  const sandboxPendingCustomers: any[] = [];
+  const delayedPendingCustomers: any[] = [];
+
   customers.forEach(c => {
     if (!c.create_date) return;
     const createTime = new Date(c.create_date).getTime();
@@ -103,25 +112,59 @@ router.get("/summary", authenticate, async (req: any, res) => {
     const isRealMove = c.stage_updated_at ? true : (!isImported && (updateTime - createTime) > 10000);
 
     const cStatus = c.status || 'Not Set';
+    const statusLower = String(c.status || '').trim().toLowerCase();
+    const hasTraffic = Boolean(c.date_have_traffic && String(c.date_have_traffic).trim() !== '');
+    const apiReqs = Math.max(0, Number(c.api_requests) || 0);
 
     const rStart = rangeStart.getTime();
     const rEnd = rangeEnd.getTime();
     
+    let includedInPipelineSummary = false;
     if (c.pipeline_stage === 'NewIntegration' && newIntegrationTime <= rEnd) {
       totalNew++;
       totalsByStatus.newIntegration[cStatus] = (totalsByStatus.newIntegration[cStatus] || 0) + 1;
+      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'SandboxToProduction' && stageUpdateTime <= rEnd) {
       totalProd++;
       totalsByStatus.toProduction[cStatus] = (totalsByStatus.toProduction[cStatus] || 0) + 1;
+      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'Delay' && stageUpdateTime <= rEnd) {
       totalDelay++;
       totalsByStatus.delayProject[cStatus] = (totalsByStatus.delayProject[cStatus] || 0) + 1;
+      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'Lost' && stageUpdateTime <= rEnd) {
       totalLost++;
       totalsByStatus.lostLeads[cStatus] = (totalsByStatus.lostLeads[cStatus] || 0) + 1;
+      includedInPipelineSummary = true;
+    }
+
+    if (includedInPipelineSummary) {
+      pipelineTotalCustomers++;
+      pipelineTotalApiRequests += apiReqs;
+      const item = {
+        id: c.id,
+        name: c.customer_name || 'Unnamed Customer',
+        stage: c.pipeline_stage,
+        status: cStatus,
+        date: normalizeDateStr(c.create_date) || c.create_date
+      };
+      if (c.pipeline_stage === 'Lost' || statusLower === 'lost') {
+        cancelLostCustomers.push(item);
+      } else if (c.pipeline_stage === 'SandboxToProduction' && (statusLower === 'production' || statusLower === 'live' || hasTraffic)) {
+        goLiveCustomers.push(item);
+      } else {
+        pendingDelayCustomers.push(item);
+        if (c.pipeline_stage === 'Delay') {
+          delayedPendingCustomers.push(item);
+        } else if (c.pipeline_stage === 'SandboxToProduction') {
+          sandboxPendingCustomers.push(item);
+        } else {
+          newIntPendingCustomers.push(item);
+        }
+      }
     }
 
     // Calculate exact period movements
@@ -190,6 +233,9 @@ router.get("/summary", authenticate, async (req: any, res) => {
     });
   });
 
+  const calcPct = (count: number) =>
+    pipelineTotalCustomers > 0 ? Math.round((count / pipelineTotalCustomers) * 1000) / 10 : 0;
+
   res.json({
     totals: {
       newIntegration: totalNew,
@@ -200,6 +246,42 @@ router.get("/summary", authenticate, async (req: any, res) => {
     totalsByStatus,
     weekly: periodWeekly,
     weeklyDetails: periodDetails,
+    pipelineSummary: {
+      totalCustomers: pipelineTotalCustomers,
+      totalApiRequests: pipelineTotalApiRequests,
+      goLive: {
+        count: goLiveCustomers.length,
+        percentage: calcPct(goLiveCustomers.length),
+        customers: goLiveCustomers
+      },
+      pendingDelay: {
+        count: pendingDelayCustomers.length,
+        percentage: calcPct(pendingDelayCustomers.length),
+        customers: pendingDelayCustomers,
+        breakdown: {
+          newIntegration: {
+            count: newIntPendingCustomers.length,
+            percentage: calcPct(newIntPendingCustomers.length),
+            customers: newIntPendingCustomers
+          },
+          sandboxPending: {
+            count: sandboxPendingCustomers.length,
+            percentage: calcPct(sandboxPendingCustomers.length),
+            customers: sandboxPendingCustomers
+          },
+          delayed: {
+            count: delayedPendingCustomers.length,
+            percentage: calcPct(delayedPendingCustomers.length),
+            customers: delayedPendingCustomers
+          }
+        }
+      },
+      cancelLost: {
+        count: cancelLostCustomers.length,
+        percentage: calcPct(cancelLostCustomers.length),
+        customers: cancelLostCustomers
+      }
+    },
     graphData: intervals.map(w => ({
       date: w.label,
       newIntegration: w.newIntegration,

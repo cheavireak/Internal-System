@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from "react";
 import { BarChart3, TrendingUp, AlertTriangle, CheckCircle2, Calendar, Download, Search, Check, X } from "lucide-react";
-import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
+import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts';
 import { format } from 'date-fns';
 import { generateWeeklyReport } from "../services/reportService";
 import { useToast } from "../contexts/ToastContext";
@@ -115,6 +115,7 @@ export default function Dashboard() {
   const [stageSearch, setStageSearch] = useState('');
   const [editingRequests, setEditingRequests] = useState<Record<number, string>>({});
   const [savingCustomerId, setSavingCustomerId] = useState<number | null>(null);
+  const [pipelineCardView, setPipelineCardView] = useState<'movements' | 'summary'>('movements');
 
   const isDefaultRange = startDate === getStartOfMonth() && endDate === getToday();
   const currentMonthName = new Date().toLocaleString('default', { month: 'long' });
@@ -539,14 +540,21 @@ export default function Dashboard() {
               {modalData.customers && modalData.customers.length > 0 ? (
                 <ul className="space-y-2">
                   {modalData.customers.map((c: any, i: number) => (
-                    <li key={i} className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-sm text-gray-800 dark:text-gray-200 border border-gray-100 dark:border-gray-700 flex justify-between items-center">
-                      <span className="font-medium">{c.name}</span>
-                      <span className="text-gray-500 text-xs">{format(new Date(c.date), 'dd-MMM-yyyy')}</span>
+                    <li key={i} className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-sm text-gray-800 dark:text-gray-200 border border-gray-100 dark:border-gray-700 flex justify-between items-center gap-3">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{c.name}</div>
+                        {(c.stage || c.status) && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                            {c.stage}{c.status ? ` • ${c.status}` : ''}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-gray-500 text-xs shrink-0">{formatDisplayDate(c.date)}</span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">No customers moved to this stage in this period.</p>
+                <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">No customers found.</p>
               )}
             </div>
           </div>
@@ -554,44 +562,280 @@ export default function Dashboard() {
       )}
 
       <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6">
-        <div className="mb-6">
-          <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Pipeline Movements</h2>
-          <p className="text-sm text-gray-500 mt-1">Tracks new integrations and customers moved to other stages over time.</p>
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div>
+            <h2 className="text-lg font-semibold text-gray-900 dark:text-white">
+              {pipelineCardView === 'movements' ? 'Pipeline Movements' : 'Pipeline Summary'}
+            </h2>
+            <p className="text-sm text-gray-500 mt-1">
+              {pipelineCardView === 'movements'
+                ? 'Tracks new integrations and customers moved to other stages over time.'
+                : 'Total customer summary and completion breakdown across all pipeline stages.'}
+            </p>
+          </div>
+
+          <div className="inline-flex bg-gray-100 dark:bg-gray-900 p-1 rounded-lg border border-gray-200 dark:border-gray-700 self-start">
+            <button
+              type="button"
+              onClick={() => setPipelineCardView('movements')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                pipelineCardView === 'movements'
+                  ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              Movements
+            </button>
+            <button
+              type="button"
+              onClick={() => setPipelineCardView('summary')}
+              className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
+                pipelineCardView === 'summary'
+                  ? 'bg-white dark:bg-gray-700 text-gray-900 dark:text-white shadow-sm'
+                  : 'text-gray-600 dark:text-gray-400 hover:text-gray-900 dark:hover:text-white'
+              }`}
+            >
+              Pipeline Summary
+            </button>
+          </div>
         </div>
 
-        <div className="h-[400px] w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart
-              data={summary.graphData}
-              margin={{ top: 5, right: 30, left: 20, bottom: summary.graphData.length > 8 ? 40 : 5 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
-              <XAxis
-                dataKey="date"
-                stroke="#6B7280"
-                fontSize={11}
-                tickMargin={10}
-                angle={summary.graphData.length > 8 ? -45 : 0}
-                textAnchor={summary.graphData.length > 8 ? "end" : "middle"}
-                height={summary.graphData.length > 8 ? 60 : 30}
-                interval="preserveStartEnd"
-              />
-              <YAxis
-                stroke="#6B7280"
-                fontSize={12}
-                tickLine={false}
-                axisLine={false}
-                allowDecimals={false}
-              />
-              <Tooltip content={<CustomTooltip />} />
-              <Legend wrapperStyle={{ paddingTop: '20px' }} />
-              <Line type="monotone" name="New Integration" dataKey="newIntegration" stroke="#3B82F6" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
-              <Line type="monotone" name="To Production" dataKey="toProduction" stroke="#22C55E" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
-              <Line type="monotone" name="Delayed" dataKey="delayProject" stroke="#F97316" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
-              <Line type="monotone" name="Lost Leads" dataKey="lostLeads" stroke="#EF4444" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
+        {pipelineCardView === 'movements' ? (
+          <div className="h-[400px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart
+                data={summary.graphData}
+                margin={{ top: 5, right: 30, left: 20, bottom: summary.graphData.length > 8 ? 40 : 5 }}
+              >
+                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E5E7EB" />
+                <XAxis
+                  dataKey="date"
+                  stroke="#6B7280"
+                  fontSize={11}
+                  tickMargin={10}
+                  angle={summary.graphData.length > 8 ? -45 : 0}
+                  textAnchor={summary.graphData.length > 8 ? "end" : "middle"}
+                  height={summary.graphData.length > 8 ? 60 : 30}
+                  interval="preserveStartEnd"
+                />
+                <YAxis
+                  stroke="#6B7280"
+                  fontSize={12}
+                  tickLine={false}
+                  axisLine={false}
+                  allowDecimals={false}
+                />
+                <Tooltip content={<CustomTooltip />} />
+                <Legend wrapperStyle={{ paddingTop: '20px' }} />
+                <Line type="monotone" name="New Integration" dataKey="newIntegration" stroke="#3B82F6" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" name="To Production" dataKey="toProduction" stroke="#22C55E" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" name="Delayed" dataKey="delayProject" stroke="#F97316" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
+                <Line type="monotone" name="Lost Leads" dataKey="lostLeads" stroke="#EF4444" strokeWidth={summary.graphData.length > 20 ? 2 : 3} dot={{ r: summary.graphData.length > 20 ? 2 : 4 }} activeDot={{ r: 6 }} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+        ) : (() => {
+          const ps = summary.pipelineSummary || {
+            totalCustomers: 0,
+            totalApiRequests: 0,
+            goLive: { count: 0, percentage: 0, customers: [] },
+            pendingDelay: {
+              count: 0,
+              percentage: 0,
+              customers: [],
+              breakdown: {
+                newIntegration: { count: 0, percentage: 0, customers: [] },
+                sandboxPending: { count: 0, percentage: 0, customers: [] },
+                delayed: { count: 0, percentage: 0, customers: [] }
+              }
+            },
+            cancelLost: { count: 0, percentage: 0, customers: [] }
+          };
+
+          const chartData = [
+            { name: 'Completed (Go Live)', value: ps.goLive.count, percentage: ps.goLive.percentage, color: '#22C55E' },
+            { name: 'Pending / Delay', value: ps.pendingDelay.count, percentage: ps.pendingDelay.percentage, color: '#F97316' },
+            { name: 'Cancel / Lost', value: ps.cancelLost.count, percentage: ps.cancelLost.percentage, color: '#EF4444' }
+          ].filter(d => d.value > 0);
+
+          return (
+            <div className="space-y-6">
+              {/* Top 4 Summary Metrics */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+                <div className="p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40">
+                  <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Total Customers</div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.totalCustomers}</span>
+                    <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">100%</span>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setModalData({ title: `Completed (Go Live) (${ps.goLive.count})`, customers: ps.goLive.customers })}
+                  className="p-4 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50/50 dark:bg-green-900/10 text-left hover:border-green-400 transition-colors"
+                >
+                  <div className="text-xs font-medium text-green-700 dark:text-green-400">Completed (Go Live)</div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.goLive.count}</span>
+                    <span className="text-sm font-bold text-green-600 dark:text-green-400">{ps.goLive.percentage}%</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModalData({ title: `Pending / Delay (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
+                  className="p-4 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-900/10 text-left hover:border-orange-400 transition-colors"
+                >
+                  <div className="text-xs font-medium text-orange-700 dark:text-orange-400">Pending / Delay</div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.pendingDelay.count}</span>
+                    <span className="text-sm font-bold text-orange-600 dark:text-orange-400">{ps.pendingDelay.percentage}%</span>
+                  </div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModalData({ title: `Cancel / Lost (${ps.cancelLost.count})`, customers: ps.cancelLost.customers })}
+                  className="p-4 rounded-xl border border-red-200 dark:border-red-900/50 bg-red-50/50 dark:bg-red-900/10 text-left hover:border-red-400 transition-colors"
+                >
+                  <div className="text-xs font-medium text-red-700 dark:text-red-400">Cancel / Lost</div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.cancelLost.count}</span>
+                    <span className="text-sm font-bold text-red-600 dark:text-red-400">{ps.cancelLost.percentage}%</span>
+                  </div>
+                </button>
+              </div>
+
+              {/* Donut Chart + Detailed Breakdown */}
+              <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
+                <div className="lg:col-span-2 h-[260px] flex items-center justify-center relative">
+                  {chartData.length > 0 ? (
+                    <>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={chartData}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={65}
+                            outerRadius={95}
+                            paddingAngle={2}
+                          >
+                            {chartData.map((entry, idx) => (
+                              <Cell key={idx} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(value: any, name: any, props: any) => [
+                              `${value} (${props?.payload?.percentage ?? 0}%)`,
+                              name
+                            ]}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                        <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.totalCustomers}</span>
+                        <span className="text-xs text-gray-500 dark:text-gray-400">Total</span>
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-sm text-gray-500 dark:text-gray-400">No pipeline data available.</p>
+                  )}
+                </div>
+
+                <div className="lg:col-span-3 space-y-3">
+                  {/* Completed (Go Live) */}
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `Completed (Go Live) (${ps.goLive.count})`, customers: ps.goLive.customers })}
+                    className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-400 dark:hover:border-green-700 transition-colors text-left"
+                  >
+                    <div className="flex items-center justify-between text-sm mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full bg-green-500" />
+                        <span className="font-semibold text-gray-900 dark:text-white">Completed (Go Live)</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-gray-900 dark:text-white">{ps.goLive.count}</span>
+                        <span className="text-xs font-semibold text-green-600 dark:text-green-400 w-12 text-right">{ps.goLive.percentage}%</span>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className="h-full bg-green-500 rounded-full" style={{ width: `${ps.goLive.percentage}%` }} />
+                    </div>
+                  </button>
+
+                  {/* Pending / Delay + Sub-breakdown */}
+                  <div className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700">
+                    <button
+                      type="button"
+                      onClick={() => setModalData({ title: `Pending / Delay (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
+                      className="w-full text-left"
+                    >
+                      <div className="flex items-center justify-between text-sm mb-2">
+                        <div className="flex items-center gap-2">
+                          <span className="w-3 h-3 rounded-full bg-orange-500" />
+                          <span className="font-semibold text-gray-900 dark:text-white">Pending / Delay</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="font-bold text-gray-900 dark:text-white">{ps.pendingDelay.count}</span>
+                          <span className="text-xs font-semibold text-orange-600 dark:text-orange-400 w-12 text-right">{ps.pendingDelay.percentage}%</span>
+                        </div>
+                      </div>
+                      <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                        <div className="h-full bg-orange-500 rounded-full" style={{ width: `${ps.pendingDelay.percentage}%` }} />
+                      </div>
+                    </button>
+
+                    <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700 grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      {[
+                        { label: 'New Integration', data: ps.pendingDelay.breakdown.newIntegration },
+                        { label: 'Sandbox Pending', data: ps.pendingDelay.breakdown.sandboxPending },
+                        { label: 'Delayed Projects', data: ps.pendingDelay.breakdown.delayed }
+                      ].map(sub => (
+                        <button
+                          key={sub.label}
+                          type="button"
+                          onClick={() => setModalData({ title: `${sub.label} (${sub.data.count})`, customers: sub.data.customers })}
+                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-gray-50 dark:bg-gray-900/50 hover:bg-gray-100 dark:hover:bg-gray-700 text-xs transition-colors"
+                        >
+                          <span className="text-gray-600 dark:text-gray-300">{sub.label}</span>
+                          <span className="font-semibold text-gray-900 dark:text-white">
+                            {sub.data.count} <span className="text-gray-400 font-normal">({sub.data.percentage}%)</span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Cancel / Lost */}
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `Cancel / Lost (${ps.cancelLost.count})`, customers: ps.cancelLost.customers })}
+                    className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-red-400 dark:hover:border-red-700 transition-colors text-left"
+                  >
+                    <div className="flex items-center justify-between text-sm mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full bg-red-500" />
+                        <span className="font-semibold text-gray-900 dark:text-white">Cancel / Lost</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-gray-900 dark:text-white">{ps.cancelLost.count}</span>
+                        <span className="text-xs font-semibold text-red-600 dark:text-red-400 w-12 text-right">{ps.cancelLost.percentage}%</span>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className="h-full bg-red-500 rounded-full" style={{ width: `${ps.cancelLost.percentage}%` }} />
+                    </div>
+                  </button>
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
     </div>
   );
