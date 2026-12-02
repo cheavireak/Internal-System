@@ -91,43 +91,18 @@ export default function Dashboard() {
     graphData: []
   });
 
-  const getToday = () => {
+  const getStartOfMonth = () => {
     const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
+    d.setDate(1);
+    return d.toISOString().split('T')[0];
   };
 
-  const getStartOfYear = () => {
-    return `${new Date().getFullYear()}-01-01`;
+  const getToday = () => {
+    return new Date().toISOString().split('T')[0];
   };
 
-  const getDefaultClosedYtdRange = () => {
-    const now = new Date();
-    const year = now.getFullYear();
-    const monthIdx = now.getMonth();
-    let targetYear = year;
-    let endMonthIdx = monthIdx - 1;
-    if (endMonthIdx < 0) {
-      targetYear = year - 1;
-      endMonthIdx = 11;
-    }
-    const lastDay = new Date(targetYear, endMonthIdx + 1, 0).getDate();
-    const endMonthStr = String(endMonthIdx + 1).padStart(2, '0');
-    const endDayStr = String(lastDay).padStart(2, '0');
-    const endDateObj = new Date(targetYear, endMonthIdx, lastDay);
-    return {
-      start: `${targetYear}-01-01`,
-      end: `${targetYear}-${endMonthStr}-${endDayStr}`,
-      dropdownLabel: `Jan 1 – ${format(endDateObj, 'MMM d, yyyy')} (Last Closed Month)`
-    };
-  };
-
-  const defaultClosedRange = getDefaultClosedYtdRange();
-
-  const [startDate, setStartDate] = useState(defaultClosedRange.start);
-  const [endDate, setEndDate] = useState(defaultClosedRange.end);
+  const [startDate, setStartDate] = useState(getStartOfMonth());
+  const [endDate, setEndDate] = useState(getToday());
   const [isExporting, setIsExporting] = useState(false);
   const [modalData, setModalData] = useState<{ title: string; customers?: any[] } | null>(null);
   const { showToast } = useToast();
@@ -141,29 +116,14 @@ export default function Dashboard() {
   const [editingRequests, setEditingRequests] = useState<Record<number, string>>({});
   const [savingCustomerId, setSavingCustomerId] = useState<number | null>(null);
   const [pipelineCardView, setPipelineCardView] = useState<'movements' | 'ytd' | 'summary'>('movements');
-  const [ytdMode, setYtdMode] = useState<'closed_month' | 'ytd_today'>('closed_month');
   const [ytdSummary, setYtdSummary] = useState<any>(null);
+  const [ytdMode, setYtdMode] = useState<'ytd_today' | 'closed_month'>('ytd_today');
   const [isYtdLoading, setIsYtdLoading] = useState(false);
 
-  const isDefaultRange = startDate === defaultClosedRange.start && endDate === defaultClosedRange.end;
-  const formatShortDate = (iso: string) => {
-    const d = /^\d{4}-\d{2}-\d{2}$/.test(iso) ? new Date(`${iso}T00:00:00`) : new Date(iso);
-    return isNaN(d.getTime()) ? iso : format(d, 'MMM d');
-  };
-  const displayLabel = startDate && endDate ? `${formatShortDate(startDate)} – ${formatShortDate(endDate)}` : 'YTD';
-  const modalLabel = isDefaultRange ? "in YTD Period" : (startDate && endDate ? "in Selected Range" : "in YTD Period");
-
-  const handleYtdModeChange = (nextMode: 'closed_month' | 'ytd_today') => {
-    setYtdMode(nextMode);
-    if (nextMode === 'closed_month') {
-      const def = getDefaultClosedYtdRange();
-      setStartDate(def.start);
-      setEndDate(def.end);
-    } else {
-      setStartDate(getStartOfYear());
-      setEndDate(getToday());
-    }
-  };
+  const isDefaultRange = startDate === getStartOfMonth() && endDate === getToday();
+  const currentMonthName = new Date().toLocaleString('default', { month: 'long' });
+  const displayLabel = isDefaultRange ? `this month (${currentMonthName})` : (startDate && endDate ? `${format(new Date(startDate), 'MMM d')} - ${format(new Date(endDate), 'MMM d')}` : `this month (${currentMonthName})`);
+  const modalLabel = isDefaultRange ? "This Month" : (startDate && endDate ? "in Selected Range" : "This Month");
 
   const fetchSummary = useCallback(() => {
     let url = "/api/summary";
@@ -191,20 +151,7 @@ export default function Dashboard() {
   const fetchYtdSummary = useCallback(async () => {
     setIsYtdLoading(true);
     try {
-      const def = getDefaultClosedYtdRange();
-      const todayIso = getToday();
-      const startOfYearIso = getStartOfYear();
-      let qs = `mode=${ytdMode}`;
-      if (startDate && endDate) {
-        if (startDate === def.start && endDate === def.end) {
-          qs = 'mode=closed_month';
-        } else if (startDate === startOfYearIso && endDate === todayIso) {
-          qs = 'mode=ytd_today';
-        } else {
-          qs = `mode=custom&startDate=${startDate}&endDate=${endDate}`;
-        }
-      }
-      const res = await fetch(`/api/ytd-summary?${qs}`, {
+      const res = await fetch(`/api/ytd-summary?mode=${ytdMode}`, {
         headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
       });
       if (res.ok) {
@@ -216,7 +163,7 @@ export default function Dashboard() {
     } finally {
       setIsYtdLoading(false);
     }
-  }, [ytdMode, startDate, endDate]);
+  }, [ytdMode]);
 
   useEffect(() => {
     fetchSummary();
@@ -349,11 +296,9 @@ export default function Dashboard() {
       <div className="flex flex-col md:flex-row justify-between items-start md:items-center mb-8 gap-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Summary Dashboard</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1.5 flex-wrap">
-            <Calendar className="w-4 h-4 shrink-0" />
-            <span>Presentation Date: {todayStr}</span>
-            <span>•</span>
-            <span>Reporting Period: {formatDisplayDate(startDate)} – {formatDisplayDate(endDate)}</span>
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1 flex items-center gap-1">
+            <Calendar className="w-4 h-4" />
+            Presentation Date: {todayStr}
           </p>
         </div>
         <div className="flex flex-col sm:flex-row items-center gap-3">
@@ -373,10 +318,10 @@ export default function Dashboard() {
             />
             {(!isDefaultRange) && (
               <button
-                onClick={() => handleYtdModeChange('closed_month')}
+                onClick={() => { setStartDate(getStartOfMonth()); setEndDate(getToday()); }}
                 className="text-xs text-red-500 hover:text-red-700 ml-2 font-medium"
               >
-                Reset
+                Clear
               </button>
             )}
           </div>
@@ -391,9 +336,6 @@ export default function Dashboard() {
         </div>
       </div>
 
-      <p className="text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase tracking-wider mb-3">
-        All-Time Overview (Includes SMPP & API)
-      </p>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <StatCard
           title="New Integrations"
@@ -450,7 +392,7 @@ export default function Dashboard() {
                   <div className="flex items-center gap-3 text-sm text-gray-500 dark:text-gray-400">
                     <span>Total: <strong className="text-gray-900 dark:text-white">{stageDetail.totalCustomers}</strong></span>
                     <span>•</span>
-                    <span>Test API Calls: <strong className="text-indigo-600 dark:text-indigo-400">{(stageDetail.totalApiRequests || 0).toLocaleString()}</strong></span>
+                    <span>API Requests: <strong className="text-indigo-600 dark:text-indigo-400">{(stageDetail.totalApiRequests || 0).toLocaleString()}</strong></span>
                   </div>
                 )}
               </div>
@@ -508,7 +450,7 @@ export default function Dashboard() {
                         {activeStageModal === 'SandboxToProduction' && (
                           <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Traffic Date</th>
                         )}
-                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Test API Calls</th>
+                        <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">API Requests</th>
                         {activeStageModal !== 'Lost' && (
                           <th className="px-4 py-3 text-center text-xs font-semibold text-gray-500 dark:text-gray-400 uppercase">Silent</th>
                         )}
@@ -657,20 +599,20 @@ export default function Dashboard() {
               {pipelineCardView === 'movements'
                 ? 'Tracks new integrations and customers moved to other stages over time.'
                 : pipelineCardView === 'ytd'
-                  ? `YTD (${formatDisplayDate(ytdSummary?.periodStart || defaultClosedRange.start)} – ${formatDisplayDate(ytdSummary?.periodEnd || defaultClosedRange.end)}) • Excludes SMPP.`
-                  : `YTD (${formatDisplayDate(summary.pipelineSummary?.periodStart || defaultClosedRange.start)} – ${formatDisplayDate(summary.pipelineSummary?.periodEnd || defaultClosedRange.end)}) • Mutually exclusive YTD breakdown (Excludes SMPP).`}
+                  ? `YTD (${formatDisplayDate(ytdSummary?.periodStart || `${new Date().getFullYear()}-01-01`)} – ${formatDisplayDate(ytdSummary?.periodEnd || getToday())}) • Excludes SMPP.`
+                  : `YTD (${formatDisplayDate(summary.pipelineSummary?.periodStart || `${new Date().getFullYear()}-01-01`)} – ${formatDisplayDate(summary.pipelineSummary?.periodEnd || getToday())}) • From Jan to now across New Integrations, Sandbox → Production, Delay & Lost.`}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2 self-start">
-            {(pipelineCardView === 'ytd' || pipelineCardView === 'summary') && (
+            {pipelineCardView === 'ytd' && (
               <select
                 value={ytdMode}
-                onChange={(e) => handleYtdModeChange(e.target.value as 'closed_month' | 'ytd_today')}
+                onChange={(e) => setYtdMode(e.target.value as 'ytd_today' | 'closed_month')}
                 className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-900 text-gray-700 dark:text-gray-300"
               >
-                <option value="closed_month">{defaultClosedRange.dropdownLabel}</option>
-                <option value="ytd_today">Jan 1 – Now (Live YTD)</option>
+                <option value="ytd_today">Jan 1 – Now (YTD)</option>
+                <option value="closed_month">Monthly Closed (Jan 1 – Last Month)</option>
               </select>
             )}
 
@@ -793,9 +735,11 @@ export default function Dashboard() {
                 >
                   <div>
                     <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Total Request</div>
-                    <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
-                      All client integration requests
-                    </div>
+                    {t.apiRequests?.total > 0 && (
+                      <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-0.5">
+                        {t.apiRequests.total.toLocaleString()} API requests
+                      </div>
+                    )}
                   </div>
                   <div className="text-3xl font-bold text-gray-900 dark:text-white">{t.totalRequest}</div>
                 </button>
@@ -876,10 +820,10 @@ export default function Dashboard() {
 
           const chartData = [
             { name: 'Live Production', value: ps.liveProduction.count, percentage: ps.liveProduction.percentage, color: '#22C55E' },
-            { name: 'Pending / Awaiting Go-Live', value: ps.completedStatus.count, percentage: ps.completedStatus.percentage, color: '#0D9488' },
-            { name: 'Waiting Start / Active', value: ps.inProgress.count, percentage: ps.inProgress.percentage, color: '#3B82F6' },
-            { name: 'Go Silent / Delayed', value: ps.pendingDelay.count, percentage: ps.pendingDelay.percentage, color: '#F97316' },
-            { name: 'Canceled / Lost', value: ps.cancelLost.count, percentage: ps.cancelLost.percentage, color: '#EF4444' }
+            { name: 'Completed', value: ps.completedStatus.count, percentage: ps.completedStatus.percentage, color: '#0D9488' },
+            { name: 'In Progress', value: ps.inProgress.count, percentage: ps.inProgress.percentage, color: '#3B82F6' },
+            { name: 'Delay / Pending', value: ps.pendingDelay.count, percentage: ps.pendingDelay.percentage, color: '#F97316' },
+            { name: 'Lost / Cancel', value: ps.cancelLost.count, percentage: ps.cancelLost.percentage, color: '#EF4444' }
           ].filter(d => d.value > 0);
 
           const RADIAN = Math.PI / 180;
@@ -906,7 +850,7 @@ export default function Dashboard() {
             {
               key: 'live',
               label: 'Live Production',
-              sub: 'Production live',
+              sub: 'Sandbox → Production',
               data: ps.liveProduction,
               dotClass: 'bg-green-500',
               barClass: 'bg-green-500',
@@ -917,8 +861,8 @@ export default function Dashboard() {
             },
             {
               key: 'completed',
-              label: 'Pending / Awaiting Go-Live',
-              sub: 'Completed testing',
+              label: 'Completed',
+              sub: 'Status: Completed',
               data: ps.completedStatus,
               dotClass: 'bg-teal-600',
               barClass: 'bg-teal-600',
@@ -929,8 +873,8 @@ export default function Dashboard() {
             },
             {
               key: 'inProgress',
-              label: 'Waiting Start / Active',
-              sub: 'Not yet / Testing',
+              label: 'In Progress',
+              sub: 'Testing / Not yet',
               data: ps.inProgress,
               dotClass: 'bg-blue-500',
               barClass: 'bg-blue-500',
@@ -941,8 +885,8 @@ export default function Dashboard() {
             },
             {
               key: 'delay',
-              label: 'Go Silent / Delayed',
-              sub: 'Silent / Delay / Expired',
+              label: 'Delay / Pending',
+              sub: 'Delayed Projects',
               data: ps.pendingDelay,
               dotClass: 'bg-orange-500',
               barClass: 'bg-orange-500',
@@ -953,7 +897,7 @@ export default function Dashboard() {
             },
             {
               key: 'lost',
-              label: 'Canceled / Lost',
+              label: 'Lost / Cancel',
               sub: 'Lost API Leads',
               data: ps.cancelLost,
               dotClass: 'bg-red-500',
