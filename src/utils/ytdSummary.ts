@@ -124,11 +124,11 @@ export function getPeriodForSnapshotMonth(snapshotMonth: string) {
 /**
  * Classifies a non-SMPP customer sandbox record:
  * 1. Canceled: Lost stage or Lost/Canceled status
- * 2. Go Silent: Confirmed silent (is_silent = true) regardless of status, OR Delay/Expired stage
- * 3. Complete -> Live: Production status or has traffic on production environment
- * 4. Complete -> Pending: Completed testing (working on commercial / waiting launch deadline) or in SandboxToProduction without traffic yet
+ * 2. Go Silent: Confirmed silent (is_silent = true) only
+ * 3. Complete -> Live: SandboxToProduction stage or Production/Live status
+ * 4. Complete -> Pending: Completed testing (working on commercial / awaiting launch)
  * 5. Waiting Start: Sandbox user who has not yet started integration (Not yet / blank)
- * 6. Active Working: Actively integrating & responding (Testing)
+ * 6. Active Working: Actively integrating & responding (Testing / Delay not marked silent)
  */
 export function classifyCustomerForYtd(c: any): {
   category: "waitingStart" | "activeWorking" | "goSilent" | "complete";
@@ -136,7 +136,6 @@ export function classifyCustomerForYtd(c: any): {
 } {
   const stage = String(c.pipeline_stage || "").trim();
   const status = String(c.status || "").trim().toLowerCase();
-  const hasTraffic = Boolean(c.date_have_traffic && String(c.date_have_traffic).trim() !== "");
   const isSilent = c.is_silent === true || c.is_silent === 1 || c.is_silent === "true";
 
   // 1. Canceled
@@ -149,13 +148,8 @@ export function classifyCustomerForYtd(c: any): {
     return { category: "complete", subCategory: "canceled" };
   }
 
-  // 2. Go Silent (independent confirmation flag OR Delay/Expired stage)
-  if (
-    isSilent ||
-    stage === "Delay" ||
-    stage === "Expired" ||
-    status === "delay"
-  ) {
+  // 2. Go Silent (strictly ticked is_silent only)
+  if (isSilent) {
     return { category: "goSilent" };
   }
 
@@ -170,7 +164,6 @@ export function classifyCustomerForYtd(c: any): {
 
   // 4. Complete -> Pending (completed testing, working on commercial / awaiting launch)
   if (
-    stage === "SandboxToProduction" ||
     status === "completed" ||
     status === "pending"
   ) {

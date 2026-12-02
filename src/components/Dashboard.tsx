@@ -599,7 +599,7 @@ export default function Dashboard() {
               {pipelineCardView === 'movements'
                 ? 'Tracks new integrations and customers moved to other stages over time.'
                 : pipelineCardView === 'ytd'
-                  ? `YTD (${formatDisplayDate(ytdSummary?.periodStart || `${new Date().getFullYear()}-01-01`)} – ${formatDisplayDate(ytdSummary?.periodEnd || getToday())}) • Excludes SMPP.`
+                  ? `YTD (${formatDisplayDate(ytdSummary?.periodStart || `${new Date().getFullYear()}-01-01`)} – ${formatDisplayDate(ytdSummary?.periodEnd || getToday())})`
                   : `YTD (${formatDisplayDate(summary.pipelineSummary?.periodStart || `${new Date().getFullYear()}-01-01`)} – ${formatDisplayDate(summary.pipelineSummary?.periodEnd || getToday())}) • From Jan to now across New Integrations, Sandbox → Production, Delay & Lost.`}
             </p>
           </div>
@@ -725,84 +725,85 @@ export default function Dashboard() {
             }));
 
           return (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {/* Left: TOTAL REQUEST */}
-              <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/30">
-                <button
-                  type="button"
-                  onClick={() => setModalData({ title: `Total Request — YTD (${t.totalRequest})`, customers: mapYtdItems(d.totalRequest) })}
-                  className="w-full flex items-center justify-between mb-4 text-left"
-                >
-                  <div>
-                    <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Total Request</div>
-                    {t.apiRequests?.total > 0 && (
-                      <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-0.5">
-                        {t.apiRequests.total.toLocaleString()} API requests
-                      </div>
-                    )}
-                  </div>
-                  <div className="text-3xl font-bold text-gray-900 dark:text-white">{t.totalRequest}</div>
-                </button>
-
-                <div className="space-y-2.5">
-                  {[
-                    { label: 'Waiting Start', count: t.waitingStart, color: 'bg-gray-400', items: d.waitingStart },
-                    { label: 'Active Working', count: t.activeWorking, color: 'bg-blue-500', items: d.activeWorking },
-                    { label: 'Go Silent', count: t.goSilent, color: 'bg-orange-500', items: d.goSilent },
-                    { label: 'Complete', count: t.complete, color: 'bg-green-500', items: d.complete }
-                  ].map(row => (
-                    <button
-                      key={row.label}
-                      type="button"
-                      onClick={() => setModalData({ title: `${row.label} — YTD (${row.count})`, customers: mapYtdItems(row.items) })}
-                      className="w-full flex items-center justify-between px-4 py-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-400 transition-colors text-sm"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className={`w-2.5 h-2.5 rounded-full ${row.color}`} />
-                        <span className="font-medium text-gray-800 dark:text-gray-200">{row.label}</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-gray-500 dark:text-gray-400">{pctOf(row.count, t.totalRequest)}%</span>
-                        <span className="font-bold text-gray-900 dark:text-white w-8 text-right">{row.count}</span>
-                      </div>
-                    </button>
-                  ))}
+            <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/30">
+              <button
+                type="button"
+                onClick={() => setModalData({ title: `Total Request — YTD (${t.totalRequest})`, customers: mapYtdItems(d.totalRequest) })}
+                className="w-full flex items-center justify-between mb-4 text-left hover:opacity-85 transition-opacity"
+              >
+                <div>
+                  <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Total Request</div>
+                  {t.apiRequests?.total > 0 && (
+                    <div className="text-xs text-indigo-600 dark:text-indigo-400 mt-0.5 tabular-nums">
+                      {t.apiRequests.total.toLocaleString()} API requests
+                    </div>
+                  )}
                 </div>
-              </div>
+                <div className="text-3xl font-bold text-gray-900 dark:text-white tabular-nums">{t.totalRequest}</div>
+              </button>
 
-              {/* Right: COMPLETE BREAKDOWN */}
-              <div className="p-5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/40 dark:bg-gray-900/30">
-                <button
-                  type="button"
-                  onClick={() => setModalData({ title: `Complete — YTD (${t.complete})`, customers: mapYtdItems(d.complete) })}
-                  className="w-full flex items-center justify-between mb-4 text-left"
-                >
-                  <div className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">Complete</div>
-                  <div className="text-3xl font-bold text-gray-900 dark:text-white">{t.complete}</div>
-                </button>
+              <div className="space-y-2.5">
+                {[
+                  { label: 'Waiting Start', count: t.waitingStart, color: 'bg-gray-400', items: d.waitingStart },
+                  { label: 'Active Working', count: t.activeWorking, color: 'bg-blue-500', items: d.activeWorking },
+                  { label: 'Go Silent', count: t.goSilent, color: 'bg-orange-500', items: d.goSilent }
+                ].map(row => (
+                  <button
+                    key={row.label}
+                    type="button"
+                    onClick={() => setModalData({ title: `${row.label} — YTD (${row.count})`, customers: mapYtdItems(row.items) })}
+                    className="w-full flex items-center justify-between px-4 py-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-400 transition-colors text-sm"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className={`w-2.5 h-2.5 rounded-full ${row.color}`} />
+                      <span className="font-medium text-gray-800 dark:text-gray-200">{row.label}</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{pctOf(row.count, t.totalRequest)}%</span>
+                      <span className="font-bold text-gray-900 dark:text-white w-8 text-right tabular-nums">{row.count}</span>
+                    </div>
+                  </button>
+                ))}
 
-                <div className="space-y-2.5">
-                  {[
-                    { label: 'Live', count: t.live, color: 'bg-green-500', items: d.live },
-                    { label: 'Pending', count: t.pending, color: 'bg-indigo-500', items: d.pending },
-                    { label: 'Canceled', count: t.canceled, color: 'bg-red-500', items: d.canceled }
-                  ].map(row => (
-                    <button
-                      key={row.label}
-                      type="button"
-                      onClick={() => setModalData({ title: `Complete → ${row.label} — YTD (${row.count})`, customers: mapYtdItems(row.items) })}
-                      className="w-full flex items-center justify-between px-4 py-3 rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 hover:border-indigo-400 transition-colors text-sm"
-                    >
-                      <div className="flex items-center gap-2.5">
-                        <span className={`w-2.5 h-2.5 rounded-full ${row.color}`} />
-                        <span className="font-medium text-gray-800 dark:text-gray-200">{row.label}</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="text-xs text-gray-500 dark:text-gray-400">{pctOf(row.count, t.complete)}%</span>
-                        <span className="font-bold text-gray-900 dark:text-white w-8 text-right">{row.count}</span>
-                      </div>
-                    </button>
-                  ))}
+                <div className="rounded-lg bg-white dark:bg-gray-800 border border-gray-200 dark:border-gray-700 overflow-hidden">
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `Complete — YTD (${t.complete})`, customers: mapYtdItems(d.complete) })}
+                    className="w-full flex items-center justify-between px-4 py-3 hover:bg-gray-50 dark:hover:bg-gray-700/40 transition-colors text-sm"
+                  >
+                    <div className="flex items-center gap-2.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-green-500" />
+                      <span className="font-medium text-gray-800 dark:text-gray-200">Complete</span>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{pctOf(t.complete, t.totalRequest)}%</span>
+                      <span className="font-bold text-gray-900 dark:text-white w-8 text-right tabular-nums">{t.complete}</span>
+                    </div>
+                  </button>
+
+                  <div className="border-t border-gray-100 dark:border-gray-700/70 bg-gray-50/60 dark:bg-gray-900/30 px-4 py-2 space-y-1">
+                    {[
+                      { label: 'Live', count: t.live, color: 'bg-green-500', items: d.live },
+                      { label: 'Pending', count: t.pending, color: 'bg-indigo-500', items: d.pending },
+                      { label: 'Canceled', count: t.canceled, color: 'bg-red-500', items: d.canceled }
+                    ].map(sub => (
+                      <button
+                        key={sub.label}
+                        type="button"
+                        onClick={() => setModalData({ title: `Complete → ${sub.label} — YTD (${sub.count})`, customers: mapYtdItems(sub.items) })}
+                        className="w-full flex items-center justify-between px-3 py-2 rounded-md hover:bg-white dark:hover:bg-gray-800 transition-colors text-sm"
+                      >
+                        <div className="flex items-center gap-2.5 pl-3">
+                          <span className={`w-2 h-2 rounded-full ${sub.color}`} />
+                          <span className="text-gray-700 dark:text-gray-300">{sub.label}</span>
+                        </div>
+                        <div className="flex items-center gap-3">
+                          <span className="text-xs text-gray-500 dark:text-gray-400 tabular-nums">{pctOf(sub.count, t.complete)}%</span>
+                          <span className="font-semibold text-gray-900 dark:text-white w-8 text-right tabular-nums">{sub.count}</span>
+                        </div>
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>

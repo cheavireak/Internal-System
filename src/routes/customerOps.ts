@@ -154,15 +154,13 @@ router.get("/summary", authenticate, async (req: any, res) => {
 
       if (c.pipeline_stage === 'SandboxToProduction') {
         goLiveCustomers.push(item);
-      } else if (statusLower === 'completed') {
-        completedStatusCustomers.push(item);
-      }
-
-      if (c.pipeline_stage === 'Lost') {
+      } else if (c.pipeline_stage === 'Lost') {
         cancelLostCustomers.push(item);
       } else if (c.pipeline_stage === 'Delay') {
         pendingDelayCustomers.push(item);
-      } else if (c.pipeline_stage === 'NewIntegration' && statusLower !== 'completed') {
+      } else if (c.pipeline_stage === 'NewIntegration' && statusLower === 'completed') {
+        completedStatusCustomers.push(item);
+      } else {
         inProgressCustomers.push(item);
       }
     }
@@ -373,8 +371,13 @@ router.get("/stage-detail/:stage", authenticate, async (req: any, res) => {
           category = 'live';
         }
       } else if (stage === 'Delay') {
-        goSilent++;
-        category = 'goSilent';
+        if (isSilent) {
+          goSilent++;
+          category = 'goSilent';
+        } else {
+          pending++;
+          category = 'pending';
+        }
       } else {
         category = 'canceled';
       }
