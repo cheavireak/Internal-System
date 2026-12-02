@@ -105,23 +105,26 @@ export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshot
 
 const createYtdSummarySheet = (ytdData: any) => {
   const t = ytdData.totals;
-  const pct = (val: number, denom: number) => denom > 0 ? `${Math.round((val / denom) * 100)}%` : '0%';
+  const reqs = t.apiRequests || {
+    total: 0, waitingStart: 0, activeWorking: 0, goSilent: 0, complete: 0, live: 0, pending: 0, canceled: 0
+  };
   const periodLabel = `${ytdData.periodStart} to ${ytdData.periodEnd}`;
 
   const wsData = [
-    ['Year-To-Date Totals (Excludes SMPP)'],
-    [`Period: ${periodLabel}${ytdData.isSnapshot ? ' (Locked Monthly Snapshot)' : ' (Live)'}`],
+    ['Year-To-Date Totals'],
+    [`Period: ${periodLabel}`],
     [],
-    ['TOTAL REQUEST', t.totalRequest, '100%'],
-    ['Waiting Start', t.waitingStart, pct(t.waitingStart, t.totalRequest)],
-    ['Active Working', t.activeWorking, pct(t.activeWorking, t.totalRequest)],
-    ['Go Silent (Delay / No Reply / Expired)', t.goSilent, pct(t.goSilent, t.totalRequest)],
-    ['Complete', t.complete, pct(t.complete, t.totalRequest)],
+    ['Category', 'Customers', 'API Requests'],
+    ['TOTAL REQUEST', t.totalRequest, reqs.total],
+    ['Waiting Start', t.waitingStart, reqs.waitingStart],
+    ['Active Working', t.activeWorking, reqs.activeWorking],
+    ['Go Silent', t.goSilent, reqs.goSilent],
+    ['Complete', t.complete, reqs.complete],
     [],
-    ['COMPLETE', t.complete, '100%'],
-    ['Live (Production & Has Traffic)', t.live, pct(t.live, t.complete)],
-    ['Pending (Waiting Go-Live)', t.pending, pct(t.pending, t.complete)],
-    ['Canceled (Lost)', t.canceled, pct(t.canceled, t.complete)],
+    ['COMPLETE', t.complete, reqs.complete],
+    ['Live', t.live, reqs.live],
+    ['Pending', t.pending, reqs.pending],
+    ['Canceled', t.canceled, reqs.canceled],
   ];
 
   const ws = XLSX.utils.aoa_to_sheet(wsData);
@@ -146,14 +149,27 @@ const createYtdSummarySheet = (ytdData: any) => {
   }
   if (ws['A2']) {
     ws['A2'].s = {
-      font: { name: "Calibri", sz: 11, italic: true, color: { rgb: "374151" } },
+      font: { name: "Calibri", sz: 11, color: { rgb: "374151" } },
       fill: { fgColor: { rgb: "EFF6FF" } },
       alignment: { horizontal: "center", vertical: "center" }
     };
   }
 
-  const headerRows = [4, 10];
-  const dataRows = [5, 6, 7, 8, 11, 12, 13];
+  const colHeaderRow = 4;
+  ['A', 'B', 'C'].forEach((col, idx) => {
+    const ref = `${col}${colHeaderRow}`;
+    if (ws[ref]) {
+      ws[ref].s = {
+        font: { name: "Calibri", sz: 11, bold: true },
+        fill: { fgColor: { rgb: "E5E7EB" } },
+        alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
+        border: borderAll
+      };
+    }
+  });
+
+  const headerRows = [5, 11];
+  const dataRows = [6, 7, 8, 9, 12, 13, 14];
 
   headerRows.forEach(r => {
     ['A', 'B', 'C'].forEach((col, idx) => {
@@ -161,7 +177,7 @@ const createYtdSummarySheet = (ytdData: any) => {
       if (ws[ref]) {
         ws[ref].s = {
           font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
-          fill: { fgColor: { rgb: r === 4 ? "374151" : "166534" } },
+          fill: { fgColor: { rgb: r === 5 ? "374151" : "166534" } },
           alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
           border: borderAll
         };
@@ -182,7 +198,7 @@ const createYtdSummarySheet = (ytdData: any) => {
     });
   });
 
-  ws['!cols'] = [{ wch: 42 }, { wch: 14 }, { wch: 12 }];
+  ws['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 16 }];
   return ws;
 };
 

@@ -133,7 +133,7 @@ router.post("/", authenticate, async (req: any, res) => {
     const createDate = data.create_date || new Date().toISOString().split('T')[0];
     
     // Extract custom data
-    const standardKeys = ['create_date', 'customer_name', 'type', 'content', 'feedback_from_customer', 'last_update', 'status', 'completed_date', 'pro_account', 'sale_owner', 'sale_updated', 'other', 'pipeline_stage', 'priority', 'next_follow_up_date', 'tags', 'status_in_production', 'date_to_production', 'date_have_traffic'];
+    const standardKeys = ['create_date', 'customer_name', 'type', 'content', 'feedback_from_customer', 'last_update', 'status', 'completed_date', 'pro_account', 'sale_owner', 'sale_updated', 'other', 'pipeline_stage', 'priority', 'next_follow_up_date', 'tags', 'status_in_production', 'date_to_production', 'date_have_traffic', 'api_requests', 'is_silent'];
     const customData: any = {};
     Object.keys(data).forEach(key => {
       if (!standardKeys.includes(key) && key !== 'id') {
@@ -186,7 +186,7 @@ router.put("/:id", authenticate, async (req: any, res) => {
     const data = req.body;
     
     // Extract custom data
-    const standardKeys = ['create_date', 'customer_name', 'type', 'content', 'feedback_from_customer', 'last_update', 'status', 'completed_date', 'pro_account', 'sale_owner', 'sale_updated', 'other', 'pipeline_stage', 'priority', 'next_follow_up_date', 'tags', 'status_in_production', 'date_to_production', 'date_have_traffic'];
+    const standardKeys = ['create_date', 'customer_name', 'type', 'content', 'feedback_from_customer', 'last_update', 'status', 'completed_date', 'pro_account', 'sale_owner', 'sale_updated', 'other', 'pipeline_stage', 'priority', 'next_follow_up_date', 'tags', 'status_in_production', 'date_to_production', 'date_have_traffic', 'api_requests', 'is_silent'];
     const customData: any = {};
     Object.keys(data).forEach(key => {
       if (!standardKeys.includes(key) && key !== 'id') {
@@ -266,6 +266,40 @@ router.put("/:id", authenticate, async (req: any, res) => {
     res.json({ success: true });
   } catch (e: any) {
     console.error("Error updating customer:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.patch("/:id/ytd-meta", authenticate, async (req: any, res) => {
+  try {
+    const currentCustomer = await db.prepare("SELECT id, customer_name, api_requests, is_silent FROM customers WHERE id = ?").get(req.params.id) as any;
+    if (!currentCustomer) {
+      return res.status(404).json({ error: "Customer not found" });
+    }
+
+    const { api_requests, is_silent } = req.body || {};
+    const nextRequests = api_requests !== undefined ? Math.max(0, parseInt(String(api_requests), 10) || 0) : (currentCustomer.api_requests || 0);
+    const nextSilent = is_silent !== undefined ? Boolean(is_silent) : Boolean(currentCustomer.is_silent);
+
+    await db.prepare("UPDATE customers SET api_requests = ?, is_silent = ? WHERE id = ?").run(
+      nextRequests,
+      nextSilent,
+      req.params.id
+    );
+
+    logAction(
+      'update',
+      'customer',
+      req.params.id,
+      `Updated YTD fields for ${currentCustomer.customer_name}: API Requests=${nextRequests}, Go Silent=${nextSilent}`,
+      req.user.id,
+      req.user.name,
+      getClientIp(req)
+    );
+
+    res.json({ success: true, api_requests: nextRequests, is_silent: nextSilent });
+  } catch (e: any) {
+    console.error("Error updating customer YTD meta:", e);
     res.status(500).json({ error: e.message });
   }
 });

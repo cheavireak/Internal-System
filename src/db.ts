@@ -142,6 +142,14 @@ export async function initSchema() {
       } catch (e) {
         console.warn('Could not ensure ytd_snapshots table:', e);
       }
+
+      // Ensure api_requests and is_silent columns exist on customers
+      try {
+        await pool.query('ALTER TABLE customers ADD COLUMN IF NOT EXISTS api_requests INTEGER DEFAULT 0');
+        await pool.query('ALTER TABLE customers ADD COLUMN IF NOT EXISTS is_silent BOOLEAN DEFAULT FALSE');
+      } catch (e) {
+        console.warn('Could not add api_requests / is_silent columns to customers:', e);
+      }
       
       // Ensure boolean columns are correctly typed in Postgres
       try {

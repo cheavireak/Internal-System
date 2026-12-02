@@ -37,7 +37,9 @@ CREATE TABLE IF NOT EXISTS customers (
   stage_updated_at TIMESTAMP,
   custom_data TEXT,
   create_date DATE,
-  deleted_at TIMESTAMP
+  deleted_at TIMESTAMP,
+  api_requests INTEGER DEFAULT 0,
+  is_silent BOOLEAN DEFAULT FALSE
 );
 
 CREATE TABLE IF NOT EXISTS audit_logs (

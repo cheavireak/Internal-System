@@ -42,9 +42,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
   const [isViewModeEditable, setIsViewModeEditable] = useState(false);
   const [viewFontSize, setViewFontSize] = useState(14);
 
-  const statusOptions = stage === 'SMPP'
-    ? ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production']
-    : ['Not yet', 'Waiting Start', 'Testing', 'Active Working', 'Go Silent', 'Delay', 'Completed', 'Pending', 'Production', 'Live', 'Lost', 'Canceled'];
+  const statusOptions = ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production'];
 
   const defaultDbColumns = stage === 'SandboxToProduction' ? [
     { key: 'create_date', label: 'Create Date', type: 'date' },
@@ -166,17 +164,6 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
     .then(res => res.json())
     .then(data => {
       let cols = data && Array.isArray(data) ? data : defaultDbColumns;
-
-      if (stage !== 'SMPP') {
-        cols = cols.map((c: any) => {
-          if (c.key === 'status' && c.type === 'select') {
-            const existingOpts: string[] = Array.isArray(c.options) ? c.options : [];
-            const merged = Array.from(new Set([...statusOptions, ...existingOpts]));
-            return { ...c, options: merged };
-          }
-          return c;
-        });
-      }
       
       // Apply hidden state from localStorage
       const hiddenStateStr = localStorage.getItem(`hiddenColumns_${stage}`);
