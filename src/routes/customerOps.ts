@@ -90,6 +90,10 @@ router.get("/summary", authenticate, async (req: any, res) => {
     toProduction: [] as any[]
   };
 
+  const now = new Date();
+  const ytdStartStr = `${now.getFullYear()}-01-01`;
+  const ytdEndStr = normalizeDateStr(now) || `${now.getFullYear()}-12-31`;
+
   let pipelineTotalCustomers = 0;
   let pipelineTotalApiRequests = 0;
   const goLiveCustomers: any[] = [];
@@ -117,29 +121,27 @@ router.get("/summary", authenticate, async (req: any, res) => {
     const rStart = rangeStart.getTime();
     const rEnd = rangeEnd.getTime();
     
-    let includedInPipelineSummary = false;
     if (c.pipeline_stage === 'NewIntegration' && newIntegrationTime <= rEnd) {
       totalNew++;
       totalsByStatus.newIntegration[cStatus] = (totalsByStatus.newIntegration[cStatus] || 0) + 1;
-      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'SandboxToProduction' && stageUpdateTime <= rEnd) {
       totalProd++;
       totalsByStatus.toProduction[cStatus] = (totalsByStatus.toProduction[cStatus] || 0) + 1;
-      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'Delay' && stageUpdateTime <= rEnd) {
       totalDelay++;
       totalsByStatus.delayProject[cStatus] = (totalsByStatus.delayProject[cStatus] || 0) + 1;
-      includedInPipelineSummary = true;
     }
     if (c.pipeline_stage === 'Lost' && stageUpdateTime <= rEnd) {
       totalLost++;
       totalsByStatus.lostLeads[cStatus] = (totalsByStatus.lostLeads[cStatus] || 0) + 1;
-      includedInPipelineSummary = true;
     }
 
-    if (includedInPipelineSummary) {
+    // Pipeline Summary: YTD only (Jan 1 of current year till Now) across NewIntegration, SandboxToProduction, Delay, Lost
+    const createDateStr = normalizeDateStr(c.create_date);
+    const isPipelineStage = ['NewIntegration', 'SandboxToProduction', 'Delay', 'Lost'].includes(c.pipeline_stage);
+    if (isPipelineStage && createDateStr && createDateStr >= ytdStartStr && createDateStr <= ytdEndStr) {
       pipelineTotalCustomers++;
       pipelineTotalApiRequests += apiReqs;
       const item = {
@@ -147,17 +149,20 @@ router.get("/summary", authenticate, async (req: any, res) => {
         name: c.customer_name || 'Unnamed Customer',
         stage: c.pipeline_stage,
         status: cStatus,
-        date: normalizeDateStr(c.create_date) || c.create_date
+        date: createDateStr
       };
+
+      if (c.pipeline_stage === 'SandboxToProduction') {
+        goLiveCustomers.push(item);
+      } else if (statusLower === 'completed') {
+        completedStatusCustomers.push(item);
+      }
+
       if (c.pipeline_stage === 'Lost') {
         cancelLostCustomers.push(item);
       } else if (c.pipeline_stage === 'Delay') {
         pendingDelayCustomers.push(item);
-      } else if (c.pipeline_stage === 'SandboxToProduction') {
-        goLiveCustomers.push(item);
-      } else if (statusLower === 'completed') {
-        completedStatusCustomers.push(item);
-      } else {
+      } else if (c.pipeline_stage === 'NewIntegration' && statusLower !== 'completed') {
         inProgressCustomers.push(item);
       }
     }
@@ -244,6 +249,8 @@ router.get("/summary", authenticate, async (req: any, res) => {
     weekly: periodWeekly,
     weeklyDetails: periodDetails,
     pipelineSummary: {
+      periodStart: ytdStartStr,
+      periodEnd: ytdEndStr,
       totalCustomers: pipelineTotalCustomers,
       totalApiRequests: pipelineTotalApiRequests,
       totalCompleted: {
