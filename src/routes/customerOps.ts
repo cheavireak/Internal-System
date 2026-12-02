@@ -7,6 +7,7 @@ import fs from "fs";
 import { logAction } from "../utils/audit.js";
 import { getClientIp } from "../utils/ip.js";
 import {
+  classifyCustomerForYtd,
   computeYtdSummary,
   getDefaultClosedYtdPeriod,
   getPeriodForSnapshotMonth,
@@ -26,17 +27,14 @@ router.get("/summary", authenticate, async (req: any, res) => {
   let rangeStart: Date | null = null;
   let rangeEnd: Date | null = null;
 
+  const defaultClosedYtd = getDefaultClosedYtdPeriod();
+
   if (startDate && endDate) {
-    rangeStart = new Date(startDate);
-    rangeStart.setHours(0, 0, 0, 0);
-    rangeEnd = new Date(endDate);
-    rangeEnd.setHours(23, 59, 59, 999);
+    rangeStart = new Date(`${String(startDate).slice(0, 10)}T00:00:00`);
+    rangeEnd = new Date(`${String(endDate).slice(0, 10)}T23:59:59.999`);
   } else {
-    const now = new Date();
-    rangeStart = new Date(now.getFullYear(), now.getMonth(), 1);
-    rangeStart.setHours(0, 0, 0, 0);
-    rangeEnd = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-    rangeEnd.setHours(23, 59, 59, 999);
+    rangeStart = new Date(`${defaultClosedYtd.periodStart}T00:00:00`);
+    rangeEnd = new Date(`${defaultClosedYtd.periodEnd}T23:59:59.999`);
   }
 
   let currentStart = new Date(rangeStart);
@@ -90,16 +88,15 @@ router.get("/summary", authenticate, async (req: any, res) => {
     toProduction: [] as any[]
   };
 
-  const now = new Date();
-  const ytdStartStr = `${now.getFullYear()}-01-01`;
-  const ytdEndStr = normalizeDateStr(now) || `${now.getFullYear()}-12-31`;
+  const ytdStartStr = (startDate && typeof startDate === 'string') ? startDate.slice(0, 10) : defaultClosedYtd.periodStart;
+  const ytdEndStr = (endDate && typeof endDate === 'string') ? endDate.slice(0, 10) : defaultClosedYtd.periodEnd;
 
   let pipelineTotalCustomers = 0;
   let pipelineTotalApiRequests = 0;
   const goLiveCustomers: any[] = [];
-  const completedStatusCustomers: any[] = [];
-  const inProgressCustomers: any[] = [];
-  const pendingDelayCustomers: any[] = [];
+  const pendingGoLiveCustomers: any[] = [];
+  const waitingActiveCustomers: any[] = [];
+  const goSilentDelayedCustomers: any[] = [];
   const cancelLostCustomers: any[] = [];
 
   customers.forEach(c => {
@@ -115,7 +112,6 @@ router.get("/summary", authenticate, async (req: any, res) => {
     const isRealMove = c.stage_updated_at ? true : (!isImported && (updateTime - createTime) > 10000);
 
     const cStatus = c.pipeline_stage === 'SandboxToProduction' ? 'Live' : (c.status || 'Not Set');
-    const statusLower = String(cStatus || '').trim().toLowerCase();
     const apiReqs = Math.max(0, Number(c.api_requests) || 0);
 
     const rStart = rangeStart.getTime();
@@ -138,32 +134,31 @@ router.get("/summary", authenticate, async (req: any, res) => {
       totalsByStatus.lostLeads[cStatus] = (totalsByStatus.lostLeads[cStatus] || 0) + 1;
     }
 
-    // Pipeline Summary: YTD only (Jan 1 of current year till Now) across NewIntegration, SandboxToProduction, Delay, Lost
+    // Pipeline Summary: strictly mutually exclusive YTD buckets (excludes SMPP), matching Year-To-Date Totals
     const createDateStr = normalizeDateStr(c.create_date);
-    const isPipelineStage = ['NewIntegration', 'SandboxToProduction', 'Delay', 'Lost'].includes(c.pipeline_stage);
-    if (isPipelineStage && createDateStr && createDateStr >= ytdStartStr && createDateStr <= ytdEndStr) {
+    const isNonSmpp = !c.pipeline_stage || c.pipeline_stage !== 'SMPP';
+    if (isNonSmpp && createDateStr && createDateStr >= ytdStartStr && createDateStr <= ytdEndStr) {
       pipelineTotalCustomers++;
       pipelineTotalApiRequests += apiReqs;
       const item = {
         id: c.id,
         name: c.customer_name || 'Unnamed Customer',
-        stage: c.pipeline_stage,
+        stage: c.pipeline_stage || 'NewIntegration',
         status: cStatus,
         date: createDateStr
       };
 
-      if (c.pipeline_stage === 'SandboxToProduction') {
+      const classification = classifyCustomerForYtd(c);
+      if (classification.category === 'complete' && classification.subCategory === 'live') {
         goLiveCustomers.push(item);
-      } else if (statusLower === 'completed') {
-        completedStatusCustomers.push(item);
-      }
-
-      if (c.pipeline_stage === 'Lost') {
+      } else if (classification.category === 'complete' && classification.subCategory === 'pending') {
+        pendingGoLiveCustomers.push(item);
+      } else if (classification.category === 'waitingStart' || classification.category === 'activeWorking') {
+        waitingActiveCustomers.push(item);
+      } else if (classification.category === 'goSilent') {
+        goSilentDelayedCustomers.push(item);
+      } else {
         cancelLostCustomers.push(item);
-      } else if (c.pipeline_stage === 'Delay') {
-        pendingDelayCustomers.push(item);
-      } else if (c.pipeline_stage === 'NewIntegration' && statusLower !== 'completed') {
-        inProgressCustomers.push(item);
       }
     }
 
@@ -233,8 +228,30 @@ router.get("/summary", authenticate, async (req: any, res) => {
     });
   });
 
-  const calcPct = (count: number) =>
-    pipelineTotalCustomers > 0 ? Math.round((count / pipelineTotalCustomers) * 1000) / 10 : 0;
+  const allocatePercentages = (counts: number[], total: number): number[] => {
+    if (total <= 0) return counts.map(() => 0);
+    const exactTenths = counts.map(c => (c / total) * 1000);
+    const floored = exactTenths.map(v => Math.floor(v));
+    const remainder = 1000 - floored.reduce((a, b) => a + b, 0);
+    const indices = counts
+      .map((_, idx) => ({ idx, frac: exactTenths[idx] - floored[idx] }))
+      .sort((a, b) => b.frac - a.frac);
+    for (let i = 0; i < remainder; i++) {
+      floored[indices[i % indices.length].idx] += 1;
+    }
+    return floored.map(v => v / 10);
+  };
+
+  const [pctLive, pctPending, pctWaitingActive, pctSilentDelayed, pctCanceledLost] = allocatePercentages(
+    [
+      goLiveCustomers.length,
+      pendingGoLiveCustomers.length,
+      waitingActiveCustomers.length,
+      goSilentDelayedCustomers.length,
+      cancelLostCustomers.length
+    ],
+    pipelineTotalCustomers
+  );
 
   res.json({
     totals: {
@@ -253,27 +270,27 @@ router.get("/summary", authenticate, async (req: any, res) => {
       totalApiRequests: pipelineTotalApiRequests,
       liveProduction: {
         count: goLiveCustomers.length,
-        percentage: calcPct(goLiveCustomers.length),
+        percentage: pctLive,
         customers: goLiveCustomers
       },
       completedStatus: {
-        count: completedStatusCustomers.length,
-        percentage: calcPct(completedStatusCustomers.length),
-        customers: completedStatusCustomers
+        count: pendingGoLiveCustomers.length,
+        percentage: pctPending,
+        customers: pendingGoLiveCustomers
       },
       inProgress: {
-        count: inProgressCustomers.length,
-        percentage: calcPct(inProgressCustomers.length),
-        customers: inProgressCustomers
+        count: waitingActiveCustomers.length,
+        percentage: pctWaitingActive,
+        customers: waitingActiveCustomers
       },
       pendingDelay: {
-        count: pendingDelayCustomers.length,
-        percentage: calcPct(pendingDelayCustomers.length),
-        customers: pendingDelayCustomers
+        count: goSilentDelayedCustomers.length,
+        percentage: pctSilentDelayed,
+        customers: goSilentDelayedCustomers
       },
       cancelLost: {
         count: cancelLostCustomers.length,
-        percentage: calcPct(cancelLostCustomers.length),
+        percentage: pctCanceledLost,
         customers: cancelLostCustomers
       }
     },
