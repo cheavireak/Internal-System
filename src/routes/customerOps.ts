@@ -236,8 +236,6 @@ router.get("/summary", authenticate, async (req: any, res) => {
   const calcPct = (count: number) =>
     pipelineTotalCustomers > 0 ? Math.round((count / pipelineTotalCustomers) * 1000) / 10 : 0;
 
-  const totalCompletedCustomers = [...goLiveCustomers, ...completedStatusCustomers];
-
   res.json({
     totals: {
       newIntegration: totalNew,
@@ -253,22 +251,15 @@ router.get("/summary", authenticate, async (req: any, res) => {
       periodEnd: ytdEndStr,
       totalCustomers: pipelineTotalCustomers,
       totalApiRequests: pipelineTotalApiRequests,
-      totalCompleted: {
-        count: totalCompletedCustomers.length,
-        percentage: calcPct(totalCompletedCustomers.length),
-        customers: totalCompletedCustomers,
-        breakdown: {
-          liveProduction: {
-            count: goLiveCustomers.length,
-            percentage: calcPct(goLiveCustomers.length),
-            customers: goLiveCustomers
-          },
-          completedStatus: {
-            count: completedStatusCustomers.length,
-            percentage: calcPct(completedStatusCustomers.length),
-            customers: completedStatusCustomers
-          }
-        }
+      liveProduction: {
+        count: goLiveCustomers.length,
+        percentage: calcPct(goLiveCustomers.length),
+        customers: goLiveCustomers
+      },
+      completedStatus: {
+        count: completedStatusCustomers.length,
+        percentage: calcPct(completedStatusCustomers.length),
+        customers: completedStatusCustomers
       },
       inProgress: {
         count: inProgressCustomers.length,

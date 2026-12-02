@@ -159,11 +159,11 @@ export function classifyCustomerForYtd(c: any): {
     return { category: "goSilent" };
   }
 
-  // 3. Complete -> Live (completed testing & commercial + traffic on production, or status Production)
+  // 3. Complete -> Live (all SandboxToProduction or status Production/Live)
   if (
+    stage === "SandboxToProduction" ||
     status === "production" ||
-    status === "live" ||
-    (stage === "SandboxToProduction" && hasTraffic)
+    status === "live"
   ) {
     return { category: "complete", subCategory: "live" };
   }
