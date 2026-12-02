@@ -125,3 +125,13 @@ CREATE TABLE IF NOT EXISTS kpi_records (
   resolved_same_day VARCHAR(10),
   deleted_at TIMESTAMP
 );
+
+CREATE TABLE IF NOT EXISTS ytd_snapshots (
+  id SERIAL PRIMARY KEY,
+  snapshot_month VARCHAR(7) UNIQUE NOT NULL,
+  period_start DATE NOT NULL,
+  period_end DATE NOT NULL,
+  summary_json TEXT NOT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  created_by VARCHAR(255)
+);

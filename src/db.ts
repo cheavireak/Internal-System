@@ -125,6 +125,23 @@ export async function initSchema() {
       } catch (e) {
         console.warn('Could not add route column to sms_logs:', e);
       }
+
+      // Ensure ytd_snapshots table exists
+      try {
+        await pool.query(`
+          CREATE TABLE IF NOT EXISTS ytd_snapshots (
+            id SERIAL PRIMARY KEY,
+            snapshot_month VARCHAR(7) UNIQUE NOT NULL,
+            period_start DATE NOT NULL,
+            period_end DATE NOT NULL,
+            summary_json TEXT NOT NULL,
+            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+            created_by VARCHAR(255)
+          )
+        `);
+      } catch (e) {
+        console.warn('Could not ensure ytd_snapshots table:', e);
+      }
       
       // Ensure boolean columns are correctly typed in Postgres
       try {

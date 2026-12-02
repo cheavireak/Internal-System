@@ -4,6 +4,7 @@ import { logAction } from './utils/audit.js';
 import fs from 'fs';
 import path from 'path';
 import { createPostgresBackup } from './utils/backupUtils.js';
+import { getDefaultClosedYtdPeriod, saveYtdSnapshot } from './utils/ytdSummary.js';
 
 export function startScheduler() {
   console.log('Scheduler started...');
@@ -84,6 +85,19 @@ export function startScheduler() {
 
     } catch (error) {
       console.error('Error running daily cleanup:', error);
+    }
+  });
+
+  // Run on the 1st of every month at 00:05 to capture previous month's YTD Totals snapshot
+  cron.schedule('5 0 1 * *', async () => {
+    console.log('Running monthly YTD snapshot task...');
+    try {
+      const { periodStart, periodEnd, snapshotMonth } = getDefaultClosedYtdPeriod(new Date());
+      await saveYtdSnapshot(snapshotMonth, periodStart, periodEnd, 'System (Monthly Auto)', false);
+      console.log(`Monthly YTD snapshot ensured for ${snapshotMonth} (${periodStart} to ${periodEnd})`);
+      logAction('create', 'system', snapshotMonth, `Auto-created monthly YTD snapshot: ${snapshotMonth}`, 0, 'System');
+    } catch (error) {
+      console.error('Error running monthly YTD snapshot:', error);
     }
   });
 }

@@ -42,6 +42,10 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
   const [isViewModeEditable, setIsViewModeEditable] = useState(false);
   const [viewFontSize, setViewFontSize] = useState(14);
 
+  const statusOptions = stage === 'SMPP'
+    ? ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production']
+    : ['Not yet', 'Waiting Start', 'Testing', 'Active Working', 'Go Silent', 'Delay', 'Completed', 'Pending', 'Production', 'Live', 'Lost', 'Canceled'];
+
   const defaultDbColumns = stage === 'SandboxToProduction' ? [
     { key: 'create_date', label: 'Create Date', type: 'date' },
     { key: 'customer_name', label: 'Customer', type: 'text' },
@@ -49,7 +53,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
     { key: 'content', label: 'Content', type: 'text' },
     { key: 'status_in_production', label: 'Status in Production', type: 'text' },
     { key: 'last_update', label: 'Last Update', type: 'date' },
-    { key: 'status', label: 'Status', type: 'select', options: ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production'] },
+    { key: 'status', label: 'Status', type: 'select', options: statusOptions },
     { key: 'completed_date', label: 'Completed date', type: 'date' },
     { key: 'sale_owner', label: 'Sale', type: 'text' },
     { key: 'date_to_production', label: 'Date to Production', type: 'date' },
@@ -62,7 +66,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
     { key: 'content', label: 'Content', type: 'text' },
     { key: 'feedback_from_customer', label: 'Feedback', type: 'text' },
     { key: 'last_update', label: 'Last Update', type: 'date' },
-    { key: 'status', label: 'Status', type: 'select', options: ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production'] },
+    { key: 'status', label: 'Status', type: 'select', options: statusOptions },
     { key: 'completed_date', label: 'Completed Date', type: 'date' },
     { key: 'pro_account', label: 'Pro. Account', type: 'select', options: ['No', 'Yes'] },
     { key: 'sale_owner', label: 'Sale Owner', type: 'text' },
@@ -162,6 +166,17 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
     .then(res => res.json())
     .then(data => {
       let cols = data && Array.isArray(data) ? data : defaultDbColumns;
+
+      if (stage !== 'SMPP') {
+        cols = cols.map((c: any) => {
+          if (c.key === 'status' && c.type === 'select') {
+            const existingOpts: string[] = Array.isArray(c.options) ? c.options : [];
+            const merged = Array.from(new Set([...statusOptions, ...existingOpts]));
+            return { ...c, options: merged };
+          }
+          return c;
+        });
+      }
       
       // Apply hidden state from localStorage
       const hiddenStateStr = localStorage.getItem(`hiddenColumns_${stage}`);

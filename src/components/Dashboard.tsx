@@ -1,5 +1,5 @@
-import { useState, useEffect } from "react";
-import { BarChart3, TrendingUp, AlertTriangle, CheckCircle2, Calendar, Download } from "lucide-react";
+import { useState, useEffect, useCallback } from "react";
+import { BarChart3, TrendingUp, AlertTriangle, CheckCircle2, Calendar, Download, Lock, Unlock, RefreshCw, ChevronRight } from "lucide-react";
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer } from 'recharts';
 import { format } from 'date-fns';
 import { generateWeeklyReport } from "../services/reportService";
@@ -89,13 +89,100 @@ export default function Dashboard() {
   const [startDate, setStartDate] = useState(getStartOfMonth());
   const [endDate, setEndDate] = useState(getToday());
   const [isExporting, setIsExporting] = useState(false);
-  const [modalData, setModalData] = useState<{ title: string; customers?: any[]; totalsByStatus?: Record<string, number> } | null>(null);
+  const [modalData, setModalData] = useState<{ title: string; customers?: any[]; totalsByStatus?: Record<string, number>; isYtd?: boolean } | null>(null);
   const { showToast } = useToast();
+
+  // YTD Executive Summary state
+  const [ytdMode, setYtdMode] = useState<'closed_month' | 'ytd_today' | 'snapshot'>('closed_month');
+  const [ytdSnapshotMonth, setYtdSnapshotMonth] = useState<string>("");
+  const [ytdData, setYtdData] = useState<any>(null);
+  const [isYtdLoading, setIsYtdLoading] = useState(true);
+  const [isSavingSnapshot, setIsSavingSnapshot] = useState(false);
 
   const isDefaultRange = startDate === getStartOfMonth() && endDate === getToday();
   const currentMonthName = new Date().toLocaleString('default', { month: 'long' });
   const displayLabel = isDefaultRange ? `this month (${currentMonthName})` : (startDate && endDate ? `${format(new Date(startDate), 'MMM d')} - ${format(new Date(endDate), 'MMM d')}` : `this month (${currentMonthName})`);
   const modalLabel = isDefaultRange ? "This Month" : (startDate && endDate ? "in Selected Range" : "This Month");
+
+  const fetchYtdSummary = useCallback(() => {
+    setIsYtdLoading(true);
+    const qs = new URLSearchParams();
+    if (ytdMode === 'ytd_today') {
+      qs.set('mode', 'ytd_today');
+    } else if (ytdMode === 'snapshot' && ytdSnapshotMonth) {
+      qs.set('mode', 'closed_month');
+      qs.set('snapshotMonth', ytdSnapshotMonth);
+    } else {
+      qs.set('mode', 'closed_month');
+    }
+
+    fetch(`/api/ytd-summary?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
+    })
+      .then(res => res.json())
+      .then(data => {
+        if (data && data.totals) {
+          setYtdData(data);
+        }
+      })
+      .catch(err => console.error("Failed to fetch YTD summary:", err))
+      .finally(() => setIsYtdLoading(false));
+  }, [ytdMode, ytdSnapshotMonth]);
+
+  useEffect(() => {
+    fetchYtdSummary();
+  }, [fetchYtdSummary]);
+
+  const handleSaveSnapshot = async () => {
+    if (!ytdData) return;
+    setIsSavingSnapshot(true);
+    try {
+      const res = await fetch("/api/ytd-summary/snapshot", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${localStorage.getItem("token")}`
+        },
+        body: JSON.stringify({
+          snapshotMonth: ytdData.snapshotMonth,
+          startDate: ytdData.periodStart,
+          endDate: ytdData.periodEnd
+        })
+      });
+      if (res.ok) {
+        showToast(`YTD snapshot locked for ${ytdData.snapshotMonth}`, "success");
+        fetchYtdSummary();
+      } else {
+        const err = await res.json();
+        showToast(err.error || "Failed to save snapshot", "error");
+      }
+    } catch (err) {
+      showToast("Failed to save snapshot", "error");
+    } finally {
+      setIsSavingSnapshot(false);
+    }
+  };
+
+  const handleUnlockSnapshot = async () => {
+    if (!ytdData?.snapshotMonth) return;
+    setIsSavingSnapshot(true);
+    try {
+      const res = await fetch(`/api/ytd-summary/snapshot/${ytdData.snapshotMonth}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${localStorage.getItem("token")}` }
+      });
+      if (res.ok) {
+        showToast(`Snapshot unlocked for ${ytdData.snapshotMonth} (showing live data)`, "info");
+        fetchYtdSummary();
+      } else {
+        showToast("Failed to unlock snapshot", "error");
+      }
+    } catch (err) {
+      showToast("Failed to unlock snapshot", "error");
+    } finally {
+      setIsSavingSnapshot(false);
+    }
+  };
 
   useEffect(() => {
     let url = "/api/summary";
@@ -124,7 +211,10 @@ export default function Dashboard() {
   const handleExport = async () => {
     setIsExporting(true);
     try {
-      await generateWeeklyReport();
+      await generateWeeklyReport({
+        mode: ytdMode === 'ytd_today' ? 'ytd_today' : 'closed_month',
+        snapshotMonth: ytdMode === 'snapshot' ? ytdSnapshotMonth : undefined
+      });
       showToast("Report generated successfully", "success");
     } catch (error) {
       console.error("Export failed:", error);
@@ -181,6 +271,260 @@ export default function Dashboard() {
         </div>
       </div>
 
+      {/* Year-To-Date Totals Executive Panel */}
+      <div className="bg-white dark:bg-gray-800 rounded-xl shadow-sm border border-gray-200 dark:border-gray-700 p-6 mb-8">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 pb-5 mb-6 border-b border-gray-100 dark:border-gray-700">
+          <div>
+            <div className="flex items-center gap-3 flex-wrap">
+              <h2 className="text-lg font-bold text-gray-900 dark:text-white tracking-tight">
+                Year-To-Date Totals
+              </h2>
+              {ytdData && (
+                <span className="text-xs font-medium px-2.5 py-1 rounded-md bg-indigo-50 text-indigo-700 dark:bg-indigo-900/30 dark:text-indigo-300 border border-indigo-100 dark:border-indigo-800">
+                  {format(new Date(`${ytdData.periodStart}T00:00:00`), 'MMM d, yyyy')} – {format(new Date(`${ytdData.periodEnd}T00:00:00`), 'MMM d, yyyy')}
+                </span>
+              )}
+              {ytdData?.isSnapshot ? (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md bg-emerald-50 text-emerald-700 dark:bg-emerald-900/30 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">
+                  <Lock className="w-3 h-3" />
+                  Locked Monthly Snapshot
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1 rounded-md bg-amber-50 text-amber-700 dark:bg-amber-900/30 dark:text-amber-300 border border-amber-200 dark:border-amber-800">
+                  Live Calculation
+                </span>
+              )}
+            </div>
+            <p className="text-xs text-gray-500 dark:text-gray-400 mt-1.5">
+              Updated monthly from Jan 1 through the last closed month. Excludes SMPP. Click any row to view customers.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <select
+              value={ytdMode === 'snapshot' ? `snap:${ytdSnapshotMonth}` : ytdMode}
+              onChange={(e) => {
+                const val = e.target.value;
+                if (val.startsWith('snap:')) {
+                  setYtdSnapshotMonth(val.slice(5));
+                  setYtdMode('snapshot');
+                } else {
+                  setYtdSnapshotMonth("");
+                  setYtdMode(val as 'closed_month' | 'ytd_today');
+                }
+              }}
+              className="text-xs font-medium bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 text-gray-700 dark:text-gray-200 rounded-lg px-3 py-2 focus:ring-2 focus:ring-indigo-500"
+            >
+              <option value="closed_month">Monthly Closed YTD (Jan 1 – Last Month End)</option>
+              <option value="ytd_today">YTD Through Today (Live)</option>
+              {ytdData?.availableSnapshots?.map((snap: any) => (
+                <option key={snap.snapshot_month} value={`snap:${snap.snapshot_month}`}>
+                  Snapshot: {snap.snapshot_month} ({snap.period_start} to {snap.period_end})
+                </option>
+              ))}
+            </select>
+
+            {ytdMode !== 'ytd_today' && ytdData && (
+              <>
+                <button
+                  type="button"
+                  onClick={handleSaveSnapshot}
+                  disabled={isSavingSnapshot}
+                  className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-indigo-200 dark:border-indigo-700 bg-indigo-50 dark:bg-indigo-900/30 text-indigo-700 dark:text-indigo-300 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 transition-colors disabled:opacity-50"
+                  title={ytdData.isSnapshot ? "Refresh & re-lock snapshot with current data" : "Save & lock this month's YTD numbers"}
+                >
+                  {ytdData.isSnapshot ? <RefreshCw className="w-3.5 h-3.5" /> : <Lock className="w-3.5 h-3.5" />}
+                  {ytdData.isSnapshot ? "Update Snapshot" : "Lock Snapshot"}
+                </button>
+                {ytdData.isSnapshot && (
+                  <button
+                    type="button"
+                    onClick={handleUnlockSnapshot}
+                    disabled={isSavingSnapshot}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium px-3 py-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 text-gray-700 dark:text-gray-300 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors disabled:opacity-50"
+                    title="Unlock snapshot to revert to live calculation"
+                  >
+                    <Unlock className="w-3.5 h-3.5" />
+                    Unlock
+                  </button>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+
+        {isYtdLoading && !ytdData ? (
+          <div className="py-8 text-center text-sm text-gray-500 dark:text-gray-400">
+            Loading Year-To-Date totals...
+          </div>
+        ) : ytdData?.totals ? (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            {/* Tier 1: TOTAL REQUEST */}
+            <div className="border border-gray-200 dark:border-gray-700 rounded-xl p-5 bg-gray-50/60 dark:bg-gray-900/30">
+              <div className="flex items-center justify-between mb-4">
+                <div>
+                  <span className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
+                    TOTAL REQUEST
+                  </span>
+                  <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+                    All integration requests created in period
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setModalData({ title: `Total Request (${ytdData.periodStart} to ${ytdData.periodEnd})`, customers: ytdData.details?.totalRequest || [], isYtd: true })}
+                  className="text-3xl font-extrabold text-gray-900 dark:text-white hover:text-indigo-600 dark:hover:text-indigo-400 transition-colors"
+                >
+                  {ytdData.totals.totalRequest}
+                </button>
+              </div>
+
+              {/* Stacked Progress Bar */}
+              {ytdData.totals.totalRequest > 0 && (
+                <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-gray-200 dark:bg-gray-700 mb-4">
+                  <div
+                    style={{ width: `${(ytdData.totals.waitingStart / ytdData.totals.totalRequest) * 100}%` }}
+                    className="bg-slate-400 dark:bg-slate-500"
+                    title={`Waiting Start: ${ytdData.totals.waitingStart}`}
+                  />
+                  <div
+                    style={{ width: `${(ytdData.totals.activeWorking / ytdData.totals.totalRequest) * 100}%` }}
+                    className="bg-blue-500"
+                    title={`Active Working: ${ytdData.totals.activeWorking}`}
+                  />
+                  <div
+                    style={{ width: `${(ytdData.totals.goSilent / ytdData.totals.totalRequest) * 100}%` }}
+                    className="bg-amber-500"
+                    title={`Go Silent: ${ytdData.totals.goSilent}`}
+                  />
+                  <div
+                    style={{ width: `${(ytdData.totals.complete / ytdData.totals.totalRequest) * 100}%` }}
+                    className="bg-emerald-500"
+                    title={`Complete: ${ytdData.totals.complete}`}
+                  />
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {[
+                  { key: 'waitingStart', label: 'Waiting Start', sub: 'Not yet started', count: ytdData.totals.waitingStart, dot: 'bg-slate-400', text: 'text-slate-700 dark:text-slate-300' },
+                  { key: 'activeWorking', label: 'Active Working', sub: 'Currently testing / integrating', count: ytdData.totals.activeWorking, dot: 'bg-blue-500', text: 'text-blue-700 dark:text-blue-300' },
+                  { key: 'goSilent', label: 'Go Silent', sub: 'Delay (no reply / confirmed pause) & Expired', count: ytdData.totals.goSilent, dot: 'bg-amber-500', text: 'text-amber-700 dark:text-amber-300' },
+                  { key: 'complete', label: 'Complete', sub: 'Live + Pending + Canceled', count: ytdData.totals.complete, dot: 'bg-emerald-500', text: 'text-emerald-700 dark:text-emerald-300' }
+                ].map(row => {
+                  const pct = ytdData.totals.totalRequest > 0 ? Math.round((row.count / ytdData.totals.totalRequest) * 100) : 0;
+                  return (
+                    <button
+                      key={row.key}
+                      type="button"
+                      onClick={() => setModalData({ title: `YTD: ${row.label} (${row.count})`, customers: ytdData.details?.[row.key] || [], isYtd: true })}
+                      className="w-full flex items-center justify-between p-2.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-200/80 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors text-left group"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${row.dot}`} />
+                        <div className="min-w-0">
+                          <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">{row.label}</div>
+                          <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{row.sub}</div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2.5 shrink-0">
+                        <span className="text-xs text-gray-400 dark:text-gray-500">{pct}%</span>
+                        <span className={`text-base font-bold min-w-[2.2rem] text-right ${row.text}`}>{row.count}</span>
+                        <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-indigo-500 transition-colors" />
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Tier 2: COMPLETE Breakdown */}
+            <div className="border border-gray-200 dark:border-gray-700 rounded-xl p-5 bg-gray-50/60 dark:bg-gray-900/30 flex flex-col justify-between">
+              <div>
+                <div className="flex items-center justify-between mb-4">
+                  <div>
+                    <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">
+                      COMPLETE BREAKDOWN
+                    </span>
+                    <p className="text-xs text-gray-400 dark:text-gray-500 mt-0.5">
+                      Final outcome of completed requests
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `YTD: Complete (${ytdData.totals.complete})`, customers: ytdData.details?.complete || [], isYtd: true })}
+                    className="text-3xl font-extrabold text-emerald-700 dark:text-emerald-400 hover:opacity-80 transition-opacity"
+                  >
+                    {ytdData.totals.complete}
+                  </button>
+                </div>
+
+                {/* Stacked Progress Bar */}
+                {ytdData.totals.complete > 0 && (
+                  <div className="w-full h-2.5 rounded-full overflow-hidden flex bg-gray-200 dark:bg-gray-700 mb-4">
+                    <div
+                      style={{ width: `${(ytdData.totals.live / ytdData.totals.complete) * 100}%` }}
+                      className="bg-green-500"
+                      title={`Live: ${ytdData.totals.live}`}
+                    />
+                    <div
+                      style={{ width: `${(ytdData.totals.pending / ytdData.totals.complete) * 100}%` }}
+                      className="bg-indigo-500"
+                      title={`Pending: ${ytdData.totals.pending}`}
+                    />
+                    <div
+                      style={{ width: `${(ytdData.totals.canceled / ytdData.totals.complete) * 100}%` }}
+                      className="bg-red-500"
+                      title={`Canceled: ${ytdData.totals.canceled}`}
+                    />
+                  </div>
+                )}
+
+                <div className="space-y-2">
+                  {[
+                    { key: 'live', label: 'Live', sub: 'Production account & traffic in production', count: ytdData.totals.live, dot: 'bg-green-500', text: 'text-green-700 dark:text-green-400' },
+                    { key: 'pending', label: 'Pending', sub: 'Completed testing, awaiting production traffic', count: ytdData.totals.pending, dot: 'bg-indigo-500', text: 'text-indigo-700 dark:text-indigo-400' },
+                    { key: 'canceled', label: 'Canceled', sub: 'Lost / Canceled projects', count: ytdData.totals.canceled, dot: 'bg-red-500', text: 'text-red-700 dark:text-red-400' }
+                  ].map(row => {
+                    const pctOfComplete = ytdData.totals.complete > 0 ? Math.round((row.count / ytdData.totals.complete) * 100) : 0;
+                    return (
+                      <button
+                        key={row.key}
+                        type="button"
+                        onClick={() => setModalData({ title: `YTD Complete: ${row.label} (${row.count})`, customers: ytdData.details?.[row.key] || [], isYtd: true })}
+                        className="w-full flex items-center justify-between p-2.5 rounded-lg bg-white dark:bg-gray-800 border border-gray-200/80 dark:border-gray-700 hover:border-indigo-300 dark:hover:border-indigo-600 transition-colors text-left group"
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${row.dot}`} />
+                          <div className="min-w-0">
+                            <div className="text-sm font-semibold text-gray-800 dark:text-gray-100">{row.label}</div>
+                            <div className="text-[11px] text-gray-500 dark:text-gray-400 truncate">{row.sub}</div>
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className="text-xs text-gray-400 dark:text-gray-500">{pctOfComplete}%</span>
+                          <span className={`text-base font-bold min-w-[2.2rem] text-right ${row.text}`}>{row.count}</span>
+                          <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-indigo-500 transition-colors" />
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="mt-4 pt-3 border-t border-gray-200/80 dark:border-gray-700 flex items-center justify-between text-xs text-gray-500 dark:text-gray-400">
+                <span>
+                  Reconciliation: {ytdData.totals.waitingStart} + {ytdData.totals.activeWorking} + {ytdData.totals.goSilent} + ({ytdData.totals.live} + {ytdData.totals.pending} + {ytdData.totals.canceled})
+                </span>
+                <span className="font-bold text-gray-800 dark:text-gray-200">
+                  = {ytdData.totals.totalRequest}
+                </span>
+              </div>
+            </div>
+          </div>
+        ) : null}
+      </div>
+
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 mb-8">
         <StatCard 
           title="New Integrations" 
@@ -226,7 +570,7 @@ export default function Dashboard() {
 
       {modalData && (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-          <div className="bg-white dark:bg-gray-800 rounded-xl shadow-xl max-w-md w-full max-h-[80vh] flex flex-col">
+          <div className={`bg-white dark:bg-gray-800 rounded-xl shadow-xl w-full max-h-[80vh] flex flex-col ${modalData.isYtd ? 'max-w-xl' : 'max-w-md'}`}>
             <div className="p-4 border-b border-gray-200 dark:border-gray-700 flex justify-between items-center">
               <h3 className="text-lg font-semibold text-gray-900 dark:text-white">{modalData.title}</h3>
               <button 
@@ -253,14 +597,29 @@ export default function Dashboard() {
               ) : modalData.customers && modalData.customers.length > 0 ? (
                 <ul className="space-y-2">
                   {modalData.customers.map((c: any, i: number) => (
-                    <li key={i} className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-sm text-gray-800 dark:text-gray-200 border border-gray-100 dark:border-gray-700 flex justify-between items-center">
-                      <span className="font-medium">{c.name}</span>
-                      <span className="text-gray-500 text-xs">{format(new Date(c.date), 'dd-MMM-yyyy')}</span>
+                    <li key={i} className="p-3 bg-gray-50 dark:bg-gray-700/50 rounded-lg text-sm text-gray-800 dark:text-gray-200 border border-gray-100 dark:border-gray-700 flex justify-between items-center gap-3">
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{c.name}</div>
+                        {modalData.isYtd && (
+                          <div className="text-xs text-gray-500 dark:text-gray-400 mt-0.5">
+                            {c.pipeline_stage} • Status: <span className="font-medium">{c.status}</span>
+                            {c.date_have_traffic && <> • Traffic: {c.date_have_traffic}</>}
+                          </div>
+                        )}
+                      </div>
+                      <span className="text-gray-500 text-xs shrink-0">
+                        {(() => {
+                          const raw = c.create_date || c.date;
+                          if (!raw) return '-';
+                          const d = typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(`${raw}T00:00:00`) : new Date(raw);
+                          return isNaN(d.getTime()) ? String(raw) : format(d, 'dd-MMM-yyyy');
+                        })()}
+                      </span>
                     </li>
                   ))}
                 </ul>
               ) : (
-                <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">No customers moved to this stage in this period.</p>
+                <p className="text-gray-500 dark:text-gray-400 text-sm text-center py-4">No customers in this category for this period.</p>
               )}
             </div>
           </div>

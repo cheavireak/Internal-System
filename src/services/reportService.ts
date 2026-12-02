@@ -17,7 +17,7 @@ const SUMMARY_ROWS = [
   { title: 'Customer To Production (ByWeek)', stage: 'SandboxToProduction' }
 ];
 
-export const generateWeeklyReport = async () => {
+export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshotMonth?: string }) => {
   const token = localStorage.getItem('token');
   if (!token) return;
 
@@ -38,6 +38,22 @@ export const generateWeeklyReport = async () => {
   const workbook = XLSX.utils.book_new();
   const allData: Record<string, any[]> = {};
 
+  // Fetch YTD Summary
+  let ytdData: any = null;
+  try {
+    const qs = new URLSearchParams();
+    if (ytdParams?.mode) qs.set('mode', ytdParams.mode);
+    if (ytdParams?.snapshotMonth) qs.set('snapshotMonth', ytdParams.snapshotMonth);
+    const ytdRes = await fetch(`/api/ytd-summary${qs.toString() ? `?${qs.toString()}` : ''}`, {
+      headers: { Authorization: `Bearer ${token}` }
+    });
+    if (ytdRes.ok) {
+      ytdData = await ytdRes.json();
+    }
+  } catch (err) {
+    console.error("Failed to fetch YTD summary for export:", err);
+  }
+
   // Fetch data for all stages
   for (const stage of STAGES) {
     try {
@@ -50,6 +66,12 @@ export const generateWeeklyReport = async () => {
       console.error(`Error fetching data for ${stage.id}:`, error);
       allData[stage.id] = [];
     }
+  }
+
+  // --- 0. YTD Totals Sheet ---
+  if (ytdData && ytdData.totals) {
+    const ytdWs = createYtdSummarySheet(ytdData);
+    XLSX.utils.book_append_sheet(workbook, ytdWs, "YTD Totals");
   }
 
   // --- 1. Weekly Summary Sheet ---
@@ -74,11 +96,94 @@ export const generateWeeklyReport = async () => {
     addLog({
       action: 'other',
       entity: 'system',
-      details: `Exported Weekly Report: ${filename}`,
+      details: `Exported Report: ${filename}`,
       userId: currentUser.id,
       userName: currentUser.name
     });
   }
+};
+
+const createYtdSummarySheet = (ytdData: any) => {
+  const t = ytdData.totals;
+  const pct = (val: number, denom: number) => denom > 0 ? `${Math.round((val / denom) * 100)}%` : '0%';
+  const periodLabel = `${ytdData.periodStart} to ${ytdData.periodEnd}`;
+
+  const wsData = [
+    ['Year-To-Date Totals (Excludes SMPP)'],
+    [`Period: ${periodLabel}${ytdData.isSnapshot ? ' (Locked Monthly Snapshot)' : ' (Live)'}`],
+    [],
+    ['TOTAL REQUEST', t.totalRequest, '100%'],
+    ['Waiting Start', t.waitingStart, pct(t.waitingStart, t.totalRequest)],
+    ['Active Working', t.activeWorking, pct(t.activeWorking, t.totalRequest)],
+    ['Go Silent (Delay / No Reply / Expired)', t.goSilent, pct(t.goSilent, t.totalRequest)],
+    ['Complete', t.complete, pct(t.complete, t.totalRequest)],
+    [],
+    ['COMPLETE', t.complete, '100%'],
+    ['Live (Production & Has Traffic)', t.live, pct(t.live, t.complete)],
+    ['Pending (Waiting Go-Live)', t.pending, pct(t.pending, t.complete)],
+    ['Canceled (Lost)', t.canceled, pct(t.canceled, t.complete)],
+  ];
+
+  const ws = XLSX.utils.aoa_to_sheet(wsData);
+
+  const borderAll = {
+    top: { style: "thin", color: { rgb: "D1D5DB" } },
+    bottom: { style: "thin", color: { rgb: "D1D5DB" } },
+    left: { style: "thin", color: { rgb: "D1D5DB" } },
+    right: { style: "thin", color: { rgb: "D1D5DB" } }
+  };
+
+  if (!ws['!merges']) ws['!merges'] = [];
+  ws['!merges'].push({ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } });
+  ws['!merges'].push({ s: { r: 1, c: 0 }, e: { r: 1, c: 2 } });
+
+  if (ws['A1']) {
+    ws['A1'].s = {
+      font: { name: "Calibri", sz: 14, bold: true, color: { rgb: "FFFFFF" } },
+      fill: { fgColor: { rgb: "1E3A8A" } },
+      alignment: { horizontal: "center", vertical: "center" }
+    };
+  }
+  if (ws['A2']) {
+    ws['A2'].s = {
+      font: { name: "Calibri", sz: 11, italic: true, color: { rgb: "374151" } },
+      fill: { fgColor: { rgb: "EFF6FF" } },
+      alignment: { horizontal: "center", vertical: "center" }
+    };
+  }
+
+  const headerRows = [4, 10];
+  const dataRows = [5, 6, 7, 8, 11, 12, 13];
+
+  headerRows.forEach(r => {
+    ['A', 'B', 'C'].forEach((col, idx) => {
+      const ref = `${col}${r}`;
+      if (ws[ref]) {
+        ws[ref].s = {
+          font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
+          fill: { fgColor: { rgb: r === 4 ? "374151" : "166534" } },
+          alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
+          border: borderAll
+        };
+      }
+    });
+  });
+
+  dataRows.forEach(r => {
+    ['A', 'B', 'C'].forEach((col, idx) => {
+      const ref = `${col}${r}`;
+      if (ws[ref]) {
+        ws[ref].s = {
+          font: { name: "Calibri", sz: 11 },
+          alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
+          border: borderAll
+        };
+      }
+    });
+  });
+
+  ws['!cols'] = [{ wch: 42 }, { wch: 14 }, { wch: 12 }];
+  return ws;
 };
 
 const createSummarySheet = (allData: Record<string, any[]>) => {

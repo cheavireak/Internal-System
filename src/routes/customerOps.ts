@@ -6,6 +6,13 @@ import multer from "multer";
 import fs from "fs";
 import { logAction } from "../utils/audit.js";
 import { getClientIp } from "../utils/ip.js";
+import {
+  computeYtdSummary,
+  getDefaultClosedYtdPeriod,
+  getPeriodForSnapshotMonth,
+  normalizeDateStr,
+  saveYtdSnapshot
+} from "../utils/ytdSummary.js";
 
 const router = express.Router();
 const upload = multer({ dest: "uploads/" });
@@ -205,6 +212,165 @@ router.get("/summary", authenticate, async (req: any, res) => {
       totalLostLeads: w.totalLostLeads
     }))
   });
+});
+
+router.get("/ytd-summary", authenticate, async (req: any, res) => {
+  try {
+    const { mode = "closed_month", snapshotMonth, startDate, endDate, live } = req.query;
+
+    const availableSnapshots = (await db
+      .prepare(
+        "SELECT snapshot_month, period_start, period_end, created_at, created_by FROM ytd_snapshots ORDER BY snapshot_month DESC"
+      )
+      .all()) as any[];
+
+    let periodStart: string;
+    let periodEnd: string;
+    let targetSnapshotMonth: string;
+
+    if (mode === "ytd_today") {
+      const now = new Date();
+      periodStart = `${now.getFullYear()}-01-01`;
+      periodEnd = normalizeDateStr(now) || `${now.getFullYear()}-12-31`;
+      targetSnapshotMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+    } else if (startDate && endDate) {
+      periodStart = String(startDate);
+      periodEnd = String(endDate);
+      targetSnapshotMonth = periodEnd.slice(0, 7);
+    } else if (snapshotMonth && typeof snapshotMonth === "string") {
+      const parsed = getPeriodForSnapshotMonth(snapshotMonth);
+      if (parsed) {
+        periodStart = parsed.periodStart;
+        periodEnd = parsed.periodEnd;
+        targetSnapshotMonth = parsed.snapshotMonth;
+      } else {
+        const def = getDefaultClosedYtdPeriod();
+        periodStart = def.periodStart;
+        periodEnd = def.periodEnd;
+        targetSnapshotMonth = def.snapshotMonth;
+      }
+    } else {
+      const def = getDefaultClosedYtdPeriod();
+      periodStart = def.periodStart;
+      periodEnd = def.periodEnd;
+      targetSnapshotMonth = def.snapshotMonth;
+    }
+
+    // Check if we should return a saved monthly snapshot
+    const shouldCheckSnapshot = mode !== "ytd_today" && !(startDate && endDate) && live !== "true";
+    if (shouldCheckSnapshot) {
+      const existing = (await db
+        .prepare("SELECT * FROM ytd_snapshots WHERE snapshot_month = ?")
+        .get(targetSnapshotMonth)) as any;
+
+      if (existing) {
+        const parsedJson = JSON.parse(existing.summary_json);
+        return res.json({
+          periodStart: normalizeDateStr(existing.period_start) || periodStart,
+          periodEnd: normalizeDateStr(existing.period_end) || periodEnd,
+          snapshotMonth: existing.snapshot_month,
+          isSnapshot: true,
+          snapshotMeta: {
+            created_at: existing.created_at,
+            created_by: existing.created_by
+          },
+          availableSnapshots: availableSnapshots.map((s) => ({
+            snapshot_month: s.snapshot_month,
+            period_start: normalizeDateStr(s.period_start),
+            period_end: normalizeDateStr(s.period_end),
+            created_at: s.created_at,
+            created_by: s.created_by
+          })),
+          totals: parsedJson.totals,
+          details: parsedJson.details
+        });
+      }
+    }
+
+    const computed = await computeYtdSummary(periodStart, periodEnd, targetSnapshotMonth);
+    res.json({
+      ...computed,
+      isSnapshot: false,
+      snapshotMeta: null,
+      availableSnapshots: availableSnapshots.map((s) => ({
+        snapshot_month: s.snapshot_month,
+        period_start: normalizeDateStr(s.period_start),
+        period_end: normalizeDateStr(s.period_end),
+        created_at: s.created_at,
+        created_by: s.created_by
+      }))
+    });
+  } catch (e: any) {
+    console.error("Error computing YTD summary:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.post("/ytd-summary/snapshot", authenticate, async (req: any, res) => {
+  try {
+    const { snapshotMonth, startDate, endDate } = req.body || {};
+    let periodStart: string;
+    let periodEnd: string;
+    let targetMonth: string;
+
+    if (snapshotMonth && typeof snapshotMonth === "string") {
+      const parsed = getPeriodForSnapshotMonth(snapshotMonth);
+      if (!parsed) {
+        return res.status(400).json({ error: "Invalid snapshotMonth format (expected YYYY-MM)" });
+      }
+      periodStart = startDate || parsed.periodStart;
+      periodEnd = endDate || parsed.periodEnd;
+      targetMonth = parsed.snapshotMonth;
+    } else {
+      const def = getDefaultClosedYtdPeriod();
+      periodStart = startDate || def.periodStart;
+      periodEnd = endDate || def.periodEnd;
+      targetMonth = def.snapshotMonth;
+    }
+
+    const saved = await saveYtdSnapshot(
+      targetMonth,
+      periodStart,
+      periodEnd,
+      req.user?.name || "User",
+      true
+    );
+
+    logAction(
+      "create",
+      "system",
+      targetMonth,
+      `Saved YTD monthly snapshot for ${targetMonth} (${periodStart} to ${periodEnd})`,
+      req.user?.id,
+      req.user?.name,
+      getClientIp(req)
+    );
+
+    res.json({ success: true, ...saved, isSnapshot: true });
+  } catch (e: any) {
+    console.error("Error saving YTD snapshot:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
+router.delete("/ytd-summary/snapshot/:month", authenticate, async (req: any, res) => {
+  try {
+    const month = req.params.month;
+    await db.prepare("DELETE FROM ytd_snapshots WHERE snapshot_month = ?").run(month);
+    logAction(
+      "delete",
+      "system",
+      month,
+      `Unlocked/deleted YTD monthly snapshot for ${month}`,
+      req.user?.id,
+      req.user?.name,
+      getClientIp(req)
+    );
+    res.json({ success: true });
+  } catch (e: any) {
+    console.error("Error deleting YTD snapshot:", e);
+    res.status(500).json({ error: e.message });
+  }
 });
 
 router.get("/export", authenticate, async (req: any, res) => {
