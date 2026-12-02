@@ -214,6 +214,134 @@ router.get("/summary", authenticate, async (req: any, res) => {
   });
 });
 
+router.get("/stage-detail/:stage", authenticate, async (req: any, res) => {
+  try {
+    const { stage } = req.params;
+    const { endDate } = req.query;
+    const allowedStages = ['NewIntegration', 'SandboxToProduction', 'Delay', 'Lost'];
+    if (!allowedStages.includes(stage)) {
+      return res.status(400).json({ error: "Invalid pipeline stage" });
+    }
+
+    let rEnd: number;
+    if (endDate && typeof endDate === 'string') {
+      const d = new Date(endDate);
+      d.setHours(23, 59, 59, 999);
+      rEnd = d.getTime();
+    } else {
+      const d = new Date();
+      d.setHours(23, 59, 59, 999);
+      rEnd = d.getTime();
+    }
+
+    const rows = (await db.prepare(`
+      SELECT id, customer_name, pipeline_stage, status, create_date, last_update,
+             stage_updated_at, date_to_production, date_have_traffic, pro_account, sale_owner,
+             COALESCE(api_requests, 0) as api_requests,
+             COALESCE(is_silent, false) as is_silent
+      FROM customers
+      WHERE deleted_at IS NULL AND pipeline_stage = ?
+      ORDER BY create_date DESC, id DESC
+    `).all(stage)) as any[];
+
+    const customers: any[] = [];
+    let totalApiRequests = 0;
+    const statusCounts: Record<string, number> = {};
+    let waitingStart = 0;
+    let activeWorking = 0;
+    let completed = 0;
+    let goSilent = 0;
+    let live = 0;
+    let pending = 0;
+
+    for (const c of rows) {
+      if (!c.create_date) continue;
+      const createTime = new Date(c.create_date).getTime();
+      const updateTime = new Date(c.last_update || c.create_date).getTime();
+      const stageUpdateTime = c.stage_updated_at ? new Date(c.stage_updated_at).getTime() : updateTime;
+      const newIntegrationTime = c.stage_updated_at ? new Date(c.stage_updated_at).getTime() : createTime;
+
+      const checkTime = stage === 'NewIntegration' ? newIntegrationTime : stageUpdateTime;
+      if (checkTime > rEnd) continue;
+
+      const apiReqs = Math.max(0, Number(c.api_requests) || 0);
+      const isSilent = c.is_silent === true || c.is_silent === 1 || c.is_silent === 'true';
+      const statusLabel = c.status || 'Not Set';
+      const statusLower = String(c.status || '').trim().toLowerCase();
+      const hasTraffic = Boolean(c.date_have_traffic && String(c.date_have_traffic).trim() !== '');
+
+      totalApiRequests += apiReqs;
+      statusCounts[statusLabel] = (statusCounts[statusLabel] || 0) + 1;
+
+      let category = '';
+      if (stage === 'NewIntegration') {
+        if (isSilent) {
+          goSilent++;
+          category = 'goSilent';
+        } else if (statusLower === 'completed') {
+          completed++;
+          category = 'completed';
+        } else if (statusLower === 'not yet' || statusLower === '') {
+          waitingStart++;
+          category = 'waitingStart';
+        } else {
+          activeWorking++;
+          category = 'activeWorking';
+        }
+      } else if (stage === 'SandboxToProduction') {
+        if (isSilent) {
+          goSilent++;
+          category = 'goSilent';
+        } else if (statusLower === 'production' || statusLower === 'live' || hasTraffic) {
+          live++;
+          category = 'live';
+        } else {
+          pending++;
+          category = 'pending';
+        }
+      } else if (stage === 'Delay') {
+        goSilent++;
+        category = 'goSilent';
+      } else {
+        category = 'canceled';
+      }
+
+      customers.push({
+        id: c.id,
+        customer_name: c.customer_name || 'Unnamed Customer',
+        pipeline_stage: c.pipeline_stage,
+        status: statusLabel,
+        create_date: normalizeDateStr(c.create_date),
+        date_to_production: normalizeDateStr(c.date_to_production),
+        date_have_traffic: normalizeDateStr(c.date_have_traffic),
+        sale_owner: c.sale_owner || '',
+        api_requests: apiReqs,
+        is_silent: isSilent,
+        category
+      });
+    }
+
+    res.json({
+      stage,
+      totalCustomers: customers.length,
+      totalApiRequests,
+      statusCounts,
+      breakdown: {
+        waitingStart,
+        activeWorking,
+        completed,
+        goSilent,
+        live,
+        pending
+      },
+      customers
+    });
+  } catch (e: any) {
+    console.error("Error fetching stage detail:", e);
+    res.status(500).json({ error: e.message });
+  }
+});
+
 router.get("/ytd-summary", authenticate, async (req: any, res) => {
   try {
     const { mode = "closed_month", snapshotMonth, startDate, endDate, live } = req.query;

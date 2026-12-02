@@ -17,7 +17,7 @@ const SUMMARY_ROWS = [
   { title: 'Customer To Production (ByWeek)', stage: 'SandboxToProduction' }
 ];
 
-export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshotMonth?: string }) => {
+export const generateWeeklyReport = async () => {
   const token = localStorage.getItem('token');
   if (!token) return;
 
@@ -38,22 +38,6 @@ export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshot
   const workbook = XLSX.utils.book_new();
   const allData: Record<string, any[]> = {};
 
-  // Fetch YTD Summary
-  let ytdData: any = null;
-  try {
-    const qs = new URLSearchParams();
-    if (ytdParams?.mode) qs.set('mode', ytdParams.mode);
-    if (ytdParams?.snapshotMonth) qs.set('snapshotMonth', ytdParams.snapshotMonth);
-    const ytdRes = await fetch(`/api/ytd-summary${qs.toString() ? `?${qs.toString()}` : ''}`, {
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (ytdRes.ok) {
-      ytdData = await ytdRes.json();
-    }
-  } catch (err) {
-    console.error("Failed to fetch YTD summary for export:", err);
-  }
-
   // Fetch data for all stages
   for (const stage of STAGES) {
     try {
@@ -66,12 +50,6 @@ export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshot
       console.error(`Error fetching data for ${stage.id}:`, error);
       allData[stage.id] = [];
     }
-  }
-
-  // --- 0. YTD Totals Sheet ---
-  if (ytdData && ytdData.totals) {
-    const ytdWs = createYtdSummarySheet(ytdData);
-    XLSX.utils.book_append_sheet(workbook, ytdWs, "YTD Totals");
   }
 
   // --- 1. Weekly Summary Sheet ---
@@ -101,105 +79,6 @@ export const generateWeeklyReport = async (ytdParams?: { mode?: string; snapshot
       userName: currentUser.name
     });
   }
-};
-
-const createYtdSummarySheet = (ytdData: any) => {
-  const t = ytdData.totals;
-  const reqs = t.apiRequests || {
-    total: 0, waitingStart: 0, activeWorking: 0, goSilent: 0, complete: 0, live: 0, pending: 0, canceled: 0
-  };
-  const periodLabel = `${ytdData.periodStart} to ${ytdData.periodEnd}`;
-
-  const wsData = [
-    ['Year-To-Date Totals'],
-    [`Period: ${periodLabel}`],
-    [],
-    ['Category', 'Customers', 'API Requests'],
-    ['TOTAL REQUEST', t.totalRequest, reqs.total],
-    ['Waiting Start', t.waitingStart, reqs.waitingStart],
-    ['Active Working', t.activeWorking, reqs.activeWorking],
-    ['Go Silent', t.goSilent, reqs.goSilent],
-    ['Complete', t.complete, reqs.complete],
-    [],
-    ['COMPLETE', t.complete, reqs.complete],
-    ['Live', t.live, reqs.live],
-    ['Pending', t.pending, reqs.pending],
-    ['Canceled', t.canceled, reqs.canceled],
-  ];
-
-  const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-  const borderAll = {
-    top: { style: "thin", color: { rgb: "D1D5DB" } },
-    bottom: { style: "thin", color: { rgb: "D1D5DB" } },
-    left: { style: "thin", color: { rgb: "D1D5DB" } },
-    right: { style: "thin", color: { rgb: "D1D5DB" } }
-  };
-
-  if (!ws['!merges']) ws['!merges'] = [];
-  ws['!merges'].push({ s: { r: 0, c: 0 }, e: { r: 0, c: 2 } });
-  ws['!merges'].push({ s: { r: 1, c: 0 }, e: { r: 1, c: 2 } });
-
-  if (ws['A1']) {
-    ws['A1'].s = {
-      font: { name: "Calibri", sz: 14, bold: true, color: { rgb: "FFFFFF" } },
-      fill: { fgColor: { rgb: "1E3A8A" } },
-      alignment: { horizontal: "center", vertical: "center" }
-    };
-  }
-  if (ws['A2']) {
-    ws['A2'].s = {
-      font: { name: "Calibri", sz: 11, color: { rgb: "374151" } },
-      fill: { fgColor: { rgb: "EFF6FF" } },
-      alignment: { horizontal: "center", vertical: "center" }
-    };
-  }
-
-  const colHeaderRow = 4;
-  ['A', 'B', 'C'].forEach((col, idx) => {
-    const ref = `${col}${colHeaderRow}`;
-    if (ws[ref]) {
-      ws[ref].s = {
-        font: { name: "Calibri", sz: 11, bold: true },
-        fill: { fgColor: { rgb: "E5E7EB" } },
-        alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
-        border: borderAll
-      };
-    }
-  });
-
-  const headerRows = [5, 11];
-  const dataRows = [6, 7, 8, 9, 12, 13, 14];
-
-  headerRows.forEach(r => {
-    ['A', 'B', 'C'].forEach((col, idx) => {
-      const ref = `${col}${r}`;
-      if (ws[ref]) {
-        ws[ref].s = {
-          font: { name: "Calibri", sz: 11, bold: true, color: { rgb: "FFFFFF" } },
-          fill: { fgColor: { rgb: r === 5 ? "374151" : "166534" } },
-          alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
-          border: borderAll
-        };
-      }
-    });
-  });
-
-  dataRows.forEach(r => {
-    ['A', 'B', 'C'].forEach((col, idx) => {
-      const ref = `${col}${r}`;
-      if (ws[ref]) {
-        ws[ref].s = {
-          font: { name: "Calibri", sz: 11 },
-          alignment: { horizontal: idx === 0 ? "left" : "center", vertical: "center" },
-          border: borderAll
-        };
-      }
-    });
-  });
-
-  ws['!cols'] = [{ wch: 30 }, { wch: 14 }, { wch: 16 }];
-  return ws;
 };
 
 const createSummarySheet = (allData: Record<string, any[]>) => {
