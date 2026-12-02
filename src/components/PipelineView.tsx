@@ -42,7 +42,9 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
   const [isViewModeEditable, setIsViewModeEditable] = useState(false);
   const [viewFontSize, setViewFontSize] = useState(14);
 
-  const statusOptions = ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production'];
+  const statusOptions = stage === 'SandboxToProduction'
+    ? ['Live']
+    : ['Testing', 'Completed', 'Not yet', 'Lost', 'Delay', 'Production'];
 
   const defaultDbColumns = stage === 'SandboxToProduction' ? [
     { key: 'create_date', label: 'Create Date', type: 'date' },
@@ -177,6 +179,10 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
         } catch (e) {}
       }
       
+      cols = cols.map((c: any) => (
+        c.key === 'status' ? { ...c, options: statusOptions } : c
+      ));
+
       setDbColumns(cols);
     });
   };
@@ -401,9 +407,10 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
       stage_updated_at: moveDate ? new Date(moveDate).toISOString() : new Date().toISOString()
     };
 
-    // If moving to SandboxToProduction, copy feedback to status_in_production
+    // If moving to SandboxToProduction, copy feedback to status_in_production and set status to Live
     if (moveTargetStage === 'SandboxToProduction') {
       updatedData.status_in_production = updatedData.feedback_from_customer || updatedData.status_in_production;
+      updatedData.status = 'Live';
     }
 
     try {
@@ -715,7 +722,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
           )}
           {canCreate && (
             <button
-              onClick={() => { setIsAdding(true); setEditForm({}); }}
+              onClick={() => { setIsAdding(true); setEditForm(stage === 'SandboxToProduction' ? { status: 'Live' } : {}); }}
               className="bg-indigo-600 dark:bg-indigo-500 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 dark:hover:bg-indigo-600 transition-colors text-sm font-medium flex items-center shadow-sm"
             >
               <Plus className="w-4 h-4 mr-2" />
@@ -1063,7 +1070,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
                             {isNotEditedInline ? (
                               col.key === 'status' ? (
                                 <span className={`px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full 
-                                  ${customer.status?.trim().toLowerCase() === 'completed' ? 'bg-green-100 text-green-800' : 
+                                  ${customer.status?.trim().toLowerCase() === 'completed' || customer.status?.trim().toLowerCase() === 'live' ? 'bg-green-100 text-green-800' : 
                                     customer.status?.trim().toLowerCase() === 'testing' ? 'bg-yellow-100 text-yellow-800' : 
                                     customer.status?.trim().toLowerCase() === 'lost' ? 'bg-red-100 text-red-800' : 
                                     customer.status?.trim().toLowerCase() === 'delay' ? 'bg-orange-100 text-orange-800' : 
@@ -1144,7 +1151,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
                           >
                             {col.key === 'status' ? (
                               <span className={`px-2 py-1 inline-flex text-xs leading-5 font-semibold rounded-full 
-                                ${customer.status?.trim().toLowerCase() === 'completed' ? 'bg-green-100 text-green-800' : 
+                                ${customer.status?.trim().toLowerCase() === 'completed' || customer.status?.trim().toLowerCase() === 'live' ? 'bg-green-100 text-green-800' : 
                                   customer.status?.trim().toLowerCase() === 'testing' ? 'bg-yellow-100 text-yellow-800' : 
                                   customer.status?.trim().toLowerCase() === 'lost' ? 'bg-red-100 text-red-800' : 
                                   customer.status?.trim().toLowerCase() === 'delay' ? 'bg-orange-100 text-orange-800' : 
@@ -1503,7 +1510,7 @@ export default function PipelineView({ stage, title, user }: { stage: string, ti
                         <div className="text-gray-900 dark:text-gray-100 font-medium break-words whitespace-pre-wrap">
                           {col.key === 'status' ? (
                             <span className={`px-3 py-1 inline-flex font-semibold rounded-full 
-                              ${viewingCustomer.status?.trim().toLowerCase() === 'completed' ? 'bg-green-100 text-green-800' : 
+                              ${viewingCustomer.status?.trim().toLowerCase() === 'completed' || viewingCustomer.status?.trim().toLowerCase() === 'live' ? 'bg-green-100 text-green-800' : 
                                 viewingCustomer.status?.trim().toLowerCase() === 'testing' ? 'bg-yellow-100 text-yellow-800' : 
                                 viewingCustomer.status?.trim().toLowerCase() === 'lost' ? 'bg-red-100 text-red-800' : 
                                 viewingCustomer.status?.trim().toLowerCase() === 'delay' ? 'bg-orange-100 text-orange-800' : 

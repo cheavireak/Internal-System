@@ -150,6 +150,19 @@ export async function initSchema() {
       } catch (e) {
         console.warn('Could not add api_requests / is_silent columns to customers:', e);
       }
+
+      // Ensure all SandboxToProduction customers have status = 'Live'
+      try {
+        await pool.query(`
+          UPDATE customers
+          SET status = 'Live'
+          WHERE pipeline_stage = 'SandboxToProduction'
+            AND deleted_at IS NULL
+            AND (status IS NULL OR status != 'Live')
+        `);
+      } catch (e) {
+        console.warn('Could not normalize SandboxToProduction status to Live:', e);
+      }
       
       // Ensure boolean columns are correctly typed in Postgres
       try {

@@ -233,7 +233,6 @@ export default function Dashboard() {
       return [
         { key: 'all', label: 'All', count: stageDetail.totalCustomers },
         { key: 'live', label: 'Live', count: stageDetail.breakdown?.live || 0 },
-        { key: 'pending', label: 'Pending', count: stageDetail.breakdown?.pending || 0 },
         { key: 'goSilent', label: 'Go Silent', count: stageDetail.breakdown?.goSilent || 0 }
       ];
     }
@@ -638,60 +637,79 @@ export default function Dashboard() {
           const ps = summary.pipelineSummary || {
             totalCustomers: 0,
             totalApiRequests: 0,
-            goLive: { count: 0, percentage: 0, customers: [] },
-            pendingDelay: {
+            totalCompleted: {
               count: 0,
               percentage: 0,
               customers: [],
               breakdown: {
-                newIntegration: { count: 0, percentage: 0, customers: [] },
-                sandboxPending: { count: 0, percentage: 0, customers: [] },
-                delayed: { count: 0, percentage: 0, customers: [] }
+                liveProduction: { count: 0, percentage: 0, customers: [] },
+                completedStatus: { count: 0, percentage: 0, customers: [] }
               }
             },
+            inProgress: { count: 0, percentage: 0, customers: [] },
+            pendingDelay: { count: 0, percentage: 0, customers: [] },
             cancelLost: { count: 0, percentage: 0, customers: [] }
           };
 
           const chartData = [
-            { name: 'Completed (Go Live)', value: ps.goLive.count, percentage: ps.goLive.percentage, color: '#22C55E' },
-            { name: 'Pending / Delay', value: ps.pendingDelay.count, percentage: ps.pendingDelay.percentage, color: '#F97316' },
+            { name: 'Total Completed', value: ps.totalCompleted.count, percentage: ps.totalCompleted.percentage, color: '#22C55E' },
+            { name: 'In Progress', value: ps.inProgress.count, percentage: ps.inProgress.percentage, color: '#3B82F6' },
+            { name: 'Pending (Delayed)', value: ps.pendingDelay.count, percentage: ps.pendingDelay.percentage, color: '#F97316' },
             { name: 'Cancel / Lost', value: ps.cancelLost.count, percentage: ps.cancelLost.percentage, color: '#EF4444' }
           ].filter(d => d.value > 0);
 
           return (
             <div className="space-y-6">
-              {/* Top 4 Summary Metrics */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Top 5 Summary Cards */}
+              <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
                 <div className="p-4 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50/70 dark:bg-gray-900/40">
                   <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Total Customers</div>
                   <div className="mt-1 flex items-baseline justify-between">
                     <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.totalCustomers}</span>
                     <span className="text-xs font-semibold text-gray-500 dark:text-gray-400">100%</span>
                   </div>
+                  <div className="mt-1.5 text-[11px] text-gray-400">All pipeline stages</div>
                 </div>
 
                 <button
                   type="button"
-                  onClick={() => setModalData({ title: `Completed (Go Live) (${ps.goLive.count})`, customers: ps.goLive.customers })}
+                  onClick={() => setModalData({ title: `Total Completed (${ps.totalCompleted.count})`, customers: ps.totalCompleted.customers })}
                   className="p-4 rounded-xl border border-green-200 dark:border-green-900/50 bg-green-50/50 dark:bg-green-900/10 text-left hover:border-green-400 transition-colors"
                 >
-                  <div className="text-xs font-medium text-green-700 dark:text-green-400">Completed (Go Live)</div>
+                  <div className="text-xs font-medium text-green-700 dark:text-green-400">Total Completed</div>
                   <div className="mt-1 flex items-baseline justify-between">
-                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.goLive.count}</span>
-                    <span className="text-sm font-bold text-green-600 dark:text-green-400">{ps.goLive.percentage}%</span>
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.totalCompleted.count}</span>
+                    <span className="text-sm font-bold text-green-600 dark:text-green-400">{ps.totalCompleted.percentage}%</span>
+                  </div>
+                  <div className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">
+                    Live: {ps.totalCompleted.breakdown.liveProduction.count} • Status Completed: {ps.totalCompleted.breakdown.completedStatus.count}
                   </div>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setModalData({ title: `Pending / Delay (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
+                  onClick={() => setModalData({ title: `In Progress — New Integration (${ps.inProgress.count})`, customers: ps.inProgress.customers })}
+                  className="p-4 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/50 dark:bg-blue-900/10 text-left hover:border-blue-400 transition-colors"
+                >
+                  <div className="text-xs font-medium text-blue-700 dark:text-blue-400">In Progress</div>
+                  <div className="mt-1 flex items-baseline justify-between">
+                    <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.inProgress.count}</span>
+                    <span className="text-sm font-bold text-blue-600 dark:text-blue-400">{ps.inProgress.percentage}%</span>
+                  </div>
+                  <div className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">Testing / Not yet</div>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setModalData({ title: `Pending — Delayed Projects (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
                   className="p-4 rounded-xl border border-orange-200 dark:border-orange-900/50 bg-orange-50/50 dark:bg-orange-900/10 text-left hover:border-orange-400 transition-colors"
                 >
-                  <div className="text-xs font-medium text-orange-700 dark:text-orange-400">Pending / Delay</div>
+                  <div className="text-xs font-medium text-orange-700 dark:text-orange-400">Pending (Delay)</div>
                   <div className="mt-1 flex items-baseline justify-between">
                     <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.pendingDelay.count}</span>
                     <span className="text-sm font-bold text-orange-600 dark:text-orange-400">{ps.pendingDelay.percentage}%</span>
                   </div>
+                  <div className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">Delayed Projects</div>
                 </button>
 
                 <button
@@ -704,12 +722,13 @@ export default function Dashboard() {
                     <span className="text-2xl font-bold text-gray-900 dark:text-white">{ps.cancelLost.count}</span>
                     <span className="text-sm font-bold text-red-600 dark:text-red-400">{ps.cancelLost.percentage}%</span>
                   </div>
+                  <div className="mt-1.5 text-[11px] text-gray-500 dark:text-gray-400">Lost API Leads</div>
                 </button>
               </div>
 
               {/* Donut Chart + Detailed Breakdown */}
               <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 items-center">
-                <div className="lg:col-span-2 h-[260px] flex items-center justify-center relative">
+                <div className="lg:col-span-2 h-[280px] flex items-center justify-center relative">
                   {chartData.length > 0 ? (
                     <>
                       <ResponsiveContainer width="100%" height="100%">
@@ -720,8 +739,8 @@ export default function Dashboard() {
                             nameKey="name"
                             cx="50%"
                             cy="50%"
-                            innerRadius={65}
-                            outerRadius={95}
+                            innerRadius={70}
+                            outerRadius={102}
                             paddingAngle={2}
                           >
                             {chartData.map((entry, idx) => (
@@ -747,80 +766,107 @@ export default function Dashboard() {
                 </div>
 
                 <div className="lg:col-span-3 space-y-3">
-                  {/* Completed (Go Live) */}
-                  <button
-                    type="button"
-                    onClick={() => setModalData({ title: `Completed (Go Live) (${ps.goLive.count})`, customers: ps.goLive.customers })}
-                    className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-green-400 dark:hover:border-green-700 transition-colors text-left"
-                  >
-                    <div className="flex items-center justify-between text-sm mb-2">
-                      <div className="flex items-center gap-2">
-                        <span className="w-3 h-3 rounded-full bg-green-500" />
-                        <span className="font-semibold text-gray-900 dark:text-white">Completed (Go Live)</span>
-                      </div>
-                      <div className="flex items-center gap-3">
-                        <span className="font-bold text-gray-900 dark:text-white">{ps.goLive.count}</span>
-                        <span className="text-xs font-semibold text-green-600 dark:text-green-400 w-12 text-right">{ps.goLive.percentage}%</span>
-                      </div>
-                    </div>
-                    <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
-                      <div className="h-full bg-green-500 rounded-full" style={{ width: `${ps.goLive.percentage}%` }} />
-                    </div>
-                  </button>
-
-                  {/* Pending / Delay + Sub-breakdown */}
+                  {/* Total Completed (Live Production + Status Completed) */}
                   <div className="p-3.5 rounded-lg border border-gray-200 dark:border-gray-700">
                     <button
                       type="button"
-                      onClick={() => setModalData({ title: `Pending / Delay (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
+                      onClick={() => setModalData({ title: `Total Completed (${ps.totalCompleted.count})`, customers: ps.totalCompleted.customers })}
                       className="w-full text-left"
                     >
                       <div className="flex items-center justify-between text-sm mb-2">
                         <div className="flex items-center gap-2">
-                          <span className="w-3 h-3 rounded-full bg-orange-500" />
-                          <span className="font-semibold text-gray-900 dark:text-white">Pending / Delay</span>
+                          <span className="w-3 h-3 rounded-full bg-green-500" />
+                          <span className="font-semibold text-gray-900 dark:text-white">Total Completed (Live + Completed)</span>
                         </div>
                         <div className="flex items-center gap-3">
-                          <span className="font-bold text-gray-900 dark:text-white">{ps.pendingDelay.count}</span>
-                          <span className="text-xs font-semibold text-orange-600 dark:text-orange-400 w-12 text-right">{ps.pendingDelay.percentage}%</span>
+                          <span className="font-bold text-gray-900 dark:text-white">{ps.totalCompleted.count}</span>
+                          <span className="text-xs font-semibold text-green-600 dark:text-green-400 w-12 text-right">{ps.totalCompleted.percentage}%</span>
                         </div>
                       </div>
                       <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
-                        <div className="h-full bg-orange-500 rounded-full" style={{ width: `${ps.pendingDelay.percentage}%` }} />
+                        <div className="h-full bg-green-500 rounded-full" style={{ width: `${ps.totalCompleted.percentage}%` }} />
                       </div>
                     </button>
 
-                    <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700 grid grid-cols-1 sm:grid-cols-3 gap-2">
-                      {[
-                        { label: 'New Integration', data: ps.pendingDelay.breakdown.newIntegration },
-                        { label: 'Sandbox Pending', data: ps.pendingDelay.breakdown.sandboxPending },
-                        { label: 'Delayed Projects', data: ps.pendingDelay.breakdown.delayed }
-                      ].map(sub => (
-                        <button
-                          key={sub.label}
-                          type="button"
-                          onClick={() => setModalData({ title: `${sub.label} (${sub.data.count})`, customers: sub.data.customers })}
-                          className="flex items-center justify-between px-2.5 py-1.5 rounded bg-gray-50 dark:bg-gray-900/50 hover:bg-gray-100 dark:hover:bg-gray-700 text-xs transition-colors"
-                        >
-                          <span className="text-gray-600 dark:text-gray-300">{sub.label}</span>
-                          <span className="font-semibold text-gray-900 dark:text-white">
-                            {sub.data.count} <span className="text-gray-400 font-normal">({sub.data.percentage}%)</span>
-                          </span>
-                        </button>
-                      ))}
+                    <div className="mt-3 pt-2.5 border-t border-gray-100 dark:border-gray-700 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setModalData({ title: `Live Production (${ps.totalCompleted.breakdown.liveProduction.count})`, customers: ps.totalCompleted.breakdown.liveProduction.customers })}
+                        className="flex items-center justify-between px-3 py-1.5 rounded bg-green-50/70 dark:bg-green-900/20 hover:bg-green-100/70 dark:hover:bg-green-900/30 text-xs transition-colors"
+                      >
+                        <span className="text-gray-700 dark:text-gray-300 font-medium">Live Production (Sandbox → Prod)</span>
+                        <span className="font-semibold text-gray-900 dark:text-white">
+                          {ps.totalCompleted.breakdown.liveProduction.count}{' '}
+                          <span className="text-green-600 dark:text-green-400 font-normal">({ps.totalCompleted.breakdown.liveProduction.percentage}%)</span>
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setModalData({ title: `Status: Completed (${ps.totalCompleted.breakdown.completedStatus.count})`, customers: ps.totalCompleted.breakdown.completedStatus.customers })}
+                        className="flex items-center justify-between px-3 py-1.5 rounded bg-gray-50 dark:bg-gray-900/50 hover:bg-gray-100 dark:hover:bg-gray-700 text-xs transition-colors"
+                      >
+                        <span className="text-gray-700 dark:text-gray-300 font-medium">Status: Completed</span>
+                        <span className="font-semibold text-gray-900 dark:text-white">
+                          {ps.totalCompleted.breakdown.completedStatus.count}{' '}
+                          <span className="text-gray-500 dark:text-gray-400 font-normal">({ps.totalCompleted.breakdown.completedStatus.percentage}%)</span>
+                        </span>
+                      </button>
                     </div>
                   </div>
 
-                  {/* Cancel / Lost */}
+                  {/* In Progress (New Integration: Testing / Not yet) */}
                   <button
                     type="button"
-                    onClick={() => setModalData({ title: `Cancel / Lost (${ps.cancelLost.count})`, customers: ps.cancelLost.customers })}
+                    onClick={() => setModalData({ title: `In Progress — New Integration (${ps.inProgress.count})`, customers: ps.inProgress.customers })}
+                    className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-blue-400 dark:hover:border-blue-700 transition-colors text-left"
+                  >
+                    <div className="flex items-center justify-between text-sm mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full bg-blue-500" />
+                        <span className="font-semibold text-gray-900 dark:text-white">In Progress (Testing / Not yet)</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-gray-900 dark:text-white">{ps.inProgress.count}</span>
+                        <span className="text-xs font-semibold text-blue-600 dark:text-blue-400 w-12 text-right">{ps.inProgress.percentage}%</span>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className="h-full bg-blue-500 rounded-full" style={{ width: `${ps.inProgress.percentage}%` }} />
+                    </div>
+                  </button>
+
+                  {/* Pending (Delayed Projects) */}
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `Pending — Delayed Projects (${ps.pendingDelay.count})`, customers: ps.pendingDelay.customers })}
+                    className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-orange-400 dark:hover:border-orange-700 transition-colors text-left"
+                  >
+                    <div className="flex items-center justify-between text-sm mb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-3 h-3 rounded-full bg-orange-500" />
+                        <span className="font-semibold text-gray-900 dark:text-white">Pending (Delayed Projects)</span>
+                      </div>
+                      <div className="flex items-center gap-3">
+                        <span className="font-bold text-gray-900 dark:text-white">{ps.pendingDelay.count}</span>
+                        <span className="text-xs font-semibold text-orange-600 dark:text-orange-400 w-12 text-right">{ps.pendingDelay.percentage}%</span>
+                      </div>
+                    </div>
+                    <div className="w-full h-2 bg-gray-100 dark:bg-gray-700 rounded-full overflow-hidden">
+                      <div className="h-full bg-orange-500 rounded-full" style={{ width: `${ps.pendingDelay.percentage}%` }} />
+                    </div>
+                  </button>
+
+                  {/* Cancel / Lost (Lost API Leads) */}
+                  <button
+                    type="button"
+                    onClick={() => setModalData({ title: `Cancel / Lost — Lost API Leads (${ps.cancelLost.count})`, customers: ps.cancelLost.customers })}
                     className="w-full p-3.5 rounded-lg border border-gray-200 dark:border-gray-700 hover:border-red-400 dark:hover:border-red-700 transition-colors text-left"
                   >
                     <div className="flex items-center justify-between text-sm mb-2">
                       <div className="flex items-center gap-2">
                         <span className="w-3 h-3 rounded-full bg-red-500" />
-                        <span className="font-semibold text-gray-900 dark:text-white">Cancel / Lost</span>
+                        <span className="font-semibold text-gray-900 dark:text-white">Cancel / Lost (Lost API Leads)</span>
                       </div>
                       <div className="flex items-center gap-3">
                         <span className="font-bold text-gray-900 dark:text-white">{ps.cancelLost.count}</span>

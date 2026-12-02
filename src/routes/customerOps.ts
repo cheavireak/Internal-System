@@ -93,11 +93,10 @@ router.get("/summary", authenticate, async (req: any, res) => {
   let pipelineTotalCustomers = 0;
   let pipelineTotalApiRequests = 0;
   const goLiveCustomers: any[] = [];
+  const completedStatusCustomers: any[] = [];
+  const inProgressCustomers: any[] = [];
   const pendingDelayCustomers: any[] = [];
   const cancelLostCustomers: any[] = [];
-  const newIntPendingCustomers: any[] = [];
-  const sandboxPendingCustomers: any[] = [];
-  const delayedPendingCustomers: any[] = [];
 
   customers.forEach(c => {
     if (!c.create_date) return;
@@ -111,9 +110,8 @@ router.get("/summary", authenticate, async (req: any, res) => {
     // Is it a real move?
     const isRealMove = c.stage_updated_at ? true : (!isImported && (updateTime - createTime) > 10000);
 
-    const cStatus = c.status || 'Not Set';
-    const statusLower = String(c.status || '').trim().toLowerCase();
-    const hasTraffic = Boolean(c.date_have_traffic && String(c.date_have_traffic).trim() !== '');
+    const cStatus = c.pipeline_stage === 'SandboxToProduction' ? 'Live' : (c.status || 'Not Set');
+    const statusLower = String(cStatus || '').trim().toLowerCase();
     const apiReqs = Math.max(0, Number(c.api_requests) || 0);
 
     const rStart = rangeStart.getTime();
@@ -151,19 +149,16 @@ router.get("/summary", authenticate, async (req: any, res) => {
         status: cStatus,
         date: normalizeDateStr(c.create_date) || c.create_date
       };
-      if (c.pipeline_stage === 'Lost' || statusLower === 'lost') {
+      if (c.pipeline_stage === 'Lost') {
         cancelLostCustomers.push(item);
-      } else if (c.pipeline_stage === 'SandboxToProduction' && (statusLower === 'production' || statusLower === 'live' || hasTraffic)) {
-        goLiveCustomers.push(item);
-      } else {
+      } else if (c.pipeline_stage === 'Delay') {
         pendingDelayCustomers.push(item);
-        if (c.pipeline_stage === 'Delay') {
-          delayedPendingCustomers.push(item);
-        } else if (c.pipeline_stage === 'SandboxToProduction') {
-          sandboxPendingCustomers.push(item);
-        } else {
-          newIntPendingCustomers.push(item);
-        }
+      } else if (c.pipeline_stage === 'SandboxToProduction') {
+        goLiveCustomers.push(item);
+      } else if (statusLower === 'completed') {
+        completedStatusCustomers.push(item);
+      } else {
+        inProgressCustomers.push(item);
       }
     }
 
@@ -236,6 +231,8 @@ router.get("/summary", authenticate, async (req: any, res) => {
   const calcPct = (count: number) =>
     pipelineTotalCustomers > 0 ? Math.round((count / pipelineTotalCustomers) * 1000) / 10 : 0;
 
+  const totalCompletedCustomers = [...goLiveCustomers, ...completedStatusCustomers];
+
   res.json({
     totals: {
       newIntegration: totalNew,
@@ -249,32 +246,32 @@ router.get("/summary", authenticate, async (req: any, res) => {
     pipelineSummary: {
       totalCustomers: pipelineTotalCustomers,
       totalApiRequests: pipelineTotalApiRequests,
-      goLive: {
-        count: goLiveCustomers.length,
-        percentage: calcPct(goLiveCustomers.length),
-        customers: goLiveCustomers
+      totalCompleted: {
+        count: totalCompletedCustomers.length,
+        percentage: calcPct(totalCompletedCustomers.length),
+        customers: totalCompletedCustomers,
+        breakdown: {
+          liveProduction: {
+            count: goLiveCustomers.length,
+            percentage: calcPct(goLiveCustomers.length),
+            customers: goLiveCustomers
+          },
+          completedStatus: {
+            count: completedStatusCustomers.length,
+            percentage: calcPct(completedStatusCustomers.length),
+            customers: completedStatusCustomers
+          }
+        }
+      },
+      inProgress: {
+        count: inProgressCustomers.length,
+        percentage: calcPct(inProgressCustomers.length),
+        customers: inProgressCustomers
       },
       pendingDelay: {
         count: pendingDelayCustomers.length,
         percentage: calcPct(pendingDelayCustomers.length),
-        customers: pendingDelayCustomers,
-        breakdown: {
-          newIntegration: {
-            count: newIntPendingCustomers.length,
-            percentage: calcPct(newIntPendingCustomers.length),
-            customers: newIntPendingCustomers
-          },
-          sandboxPending: {
-            count: sandboxPendingCustomers.length,
-            percentage: calcPct(sandboxPendingCustomers.length),
-            customers: sandboxPendingCustomers
-          },
-          delayed: {
-            count: delayedPendingCustomers.length,
-            percentage: calcPct(delayedPendingCustomers.length),
-            customers: delayedPendingCustomers
-          }
-        }
+        customers: pendingDelayCustomers
       },
       cancelLost: {
         count: cancelLostCustomers.length,
@@ -348,9 +345,8 @@ router.get("/stage-detail/:stage", authenticate, async (req: any, res) => {
 
       const apiReqs = Math.max(0, Number(c.api_requests) || 0);
       const isSilent = c.is_silent === true || c.is_silent === 1 || c.is_silent === 'true';
-      const statusLabel = c.status || 'Not Set';
-      const statusLower = String(c.status || '').trim().toLowerCase();
-      const hasTraffic = Boolean(c.date_have_traffic && String(c.date_have_traffic).trim() !== '');
+      const statusLabel = stage === 'SandboxToProduction' ? 'Live' : (c.status || 'Not Set');
+      const statusLower = String(statusLabel || '').trim().toLowerCase();
 
       totalApiRequests += apiReqs;
       statusCounts[statusLabel] = (statusCounts[statusLabel] || 0) + 1;
@@ -374,12 +370,9 @@ router.get("/stage-detail/:stage", authenticate, async (req: any, res) => {
         if (isSilent) {
           goSilent++;
           category = 'goSilent';
-        } else if (statusLower === 'production' || statusLower === 'live' || hasTraffic) {
+        } else {
           live++;
           category = 'live';
-        } else {
-          pending++;
-          category = 'pending';
         }
       } else if (stage === 'Delay') {
         goSilent++;
@@ -646,7 +639,7 @@ router.post("/import-json", authenticate, async (req: any, res) => {
           row.content || '',
           row.feedback_from_customer || '',
           row.last_update || new Date().toISOString().split('T')[0],
-          row.status || 'Testing',
+          (pipelineStage || 'NewIntegration') === 'SandboxToProduction' ? 'Live' : (row.status || 'Testing'),
           row.completed_date || null,
           row.pro_account || 'No',
           row.sale_owner || req.user.name,
@@ -703,7 +696,7 @@ router.post("/import", authenticate, upload.single("file"), async (req: any, res
           row['Content'] || row.content || '',
           row['Feedback from customer'] || row.feedback_from_customer || '',
           row['Last Update'] || row.last_update || new Date().toISOString().split('T')[0],
-          row['Status'] || row.status || 'Testing',
+          pipelineStage === 'SandboxToProduction' ? 'Live' : (row['Status'] || row.status || 'Testing'),
           row['Completed date'] || row.completed_date || null,
           row['Pro. Account'] || row.pro_account || 'No',
           row['Sale'] || row.sale_owner || req.user.name,

@@ -157,7 +157,7 @@ router.post("/", authenticate, async (req: any, res) => {
       data.content || '',
       data.feedback_from_customer || '',
       sanitizeDate(data.last_update) || new Date().toISOString().split('T')[0],
-      data.status || 'Testing',
+      (data.pipeline_stage || 'NewIntegration') === 'SandboxToProduction' ? 'Live' : (data.status || 'Testing'),
       sanitizeDate(data.completed_date),
       data.pro_account || 'No',
       data.sale_owner || req.user.name,
@@ -224,7 +224,7 @@ router.put("/:id", authenticate, async (req: any, res) => {
       `);
       await stmt.run(
         sanitizeDate(data.create_date), data.customer_name, data.type, data.content, data.feedback_from_customer,
-        sanitizeDate(data.last_update), data.status, sanitizeDate(data.completed_date), data.pro_account,
+        sanitizeDate(data.last_update), data.pipeline_stage === 'SandboxToProduction' ? 'Live' : data.status, sanitizeDate(data.completed_date), data.pro_account,
         data.sale_owner, data.sale_updated, data.other, data.pipeline_stage,
         data.priority, sanitizeDate(data.next_follow_up_date), data.tags,
         data.status_in_production, sanitizeDate(data.date_to_production), sanitizeDate(data.date_have_traffic),
@@ -252,7 +252,7 @@ router.put("/:id", authenticate, async (req: any, res) => {
       `);
       await stmt.run(
         sanitizeDate(data.create_date), data.customer_name, data.type, data.content, data.feedback_from_customer,
-        sanitizeDate(data.last_update), data.status, sanitizeDate(data.completed_date), data.pro_account,
+        sanitizeDate(data.last_update), data.pipeline_stage === 'SandboxToProduction' ? 'Live' : data.status, sanitizeDate(data.completed_date), data.pro_account,
         data.sale_owner, data.sale_updated, data.other, data.pipeline_stage,
         data.priority, sanitizeDate(data.next_follow_up_date), data.tags,
         data.status_in_production, sanitizeDate(data.date_to_production), sanitizeDate(data.date_have_traffic),
