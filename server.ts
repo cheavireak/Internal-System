@@ -14,6 +14,7 @@ import smsRoutes from "./src/routes/sms.js";
 import settingsRoutes from "./src/routes/settings.js";
 import backupRoutes from "./src/routes/backup.js";
 import blockedIpsRoutes from "./src/routes/blockedIps.js";
+import localAiRoutes from "./src/routes/localAi.js";
 import { startScheduler } from "./src/scheduler.js";
 import { initSchema } from "./src/db.js";
 
@@ -66,6 +67,7 @@ The application cannot start without a working database connection.
   app.use("/api/settings", settingsRoutes);
   app.use("/api/backup", backupRoutes);
   app.use("/api/blocked-ips", blockedIpsRoutes);
+  app.use("/api/ai", localAiRoutes);
 
   // Vite middleware for development
   if (process.env.NODE_ENV !== "production") {

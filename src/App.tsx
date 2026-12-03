@@ -5,7 +5,7 @@
 
 import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from "react-router-dom";
 import { useState, useEffect } from "react";
-import { LayoutDashboard, Users, UserPlus, LogOut, FileSpreadsheet, Settings as SettingsIcon, FileText, AlertCircle, Clock, CheckCircle, Menu, X, Sun, Moon, Shield, MessageSquare } from "lucide-react";
+import { LayoutDashboard, Users, UserPlus, LogOut, FileSpreadsheet, Settings as SettingsIcon, FileText, AlertCircle, Clock, CheckCircle, Menu, X, Sun, Moon, Shield, MessageSquare, Bot } from "lucide-react";
 import { clsx, type ClassValue } from "clsx";
 import { twMerge } from "tailwind-merge";
 
@@ -26,6 +26,7 @@ import CreateEditInternalReport from "./components/CreateEditInternalReport";
 import Settings from "./components/Settings";
 import InternalReports from "./components/InternalReports";
 import SMS from "./components/SMS";
+import LocalAI from "./components/LocalAI";
 
 export default function App() {
   const [token, setToken] = useState<string | null>(localStorage.getItem("token"));
@@ -178,6 +179,7 @@ export default function App() {
               {user?.permissions?.can_manage_users && <Route path="/admin" element={<AdminPanel currentUser={user} />} />}
               {user?.permissions?.can_view_audit_logs && <Route path="/audit-logs" element={<AuditLogs user={user} />} />}
               {user?.permissions?.can_manage_settings && <Route path="/settings" element={<Settings currentUser={user} refreshHiddenMenus={refreshHiddenMenus} hiddenMenus={hiddenMenus} sessionTimeout={sessionTimeout} setSessionTimeout={setSessionTimeout} />} />}
+              <Route path="/local-ai" element={<LocalAI />} />
               <Route path="*" element={<Navigate to="/" />} />
             </Routes>
           </div>
@@ -204,6 +206,7 @@ function Sidebar({ user, setToken, isOpen, setIsOpen, isDarkMode, setIsDarkMode,
     { name: "Reports", path: "/kpi", icon: FileSpreadsheet, id: 'Reports' },
     { name: "Internal Reports", path: "/internal-reports", icon: FileSpreadsheet, id: 'InternalReports' },
     { name: "SMS", path: "/sms", icon: MessageSquare, id: 'SMS' },
+    { name: "Local AI", path: "/local-ai", icon: Bot, id: 'LocalAI' },
   ];
 
   const visibleLinks = links.filter(link => {
@@ -217,6 +220,7 @@ function Sidebar({ user, setToken, isOpen, setIsOpen, isDarkMode, setIsDarkMode,
     if (link.id === 'Reports') return user?.permissions?.can_view_kpi;
     if (link.id === 'InternalReports') return user?.permissions?.can_view_internal_reports;
     if (link.id === 'SMS') return user?.permissions?.can_view_sms_logs;
+    if (link.id === 'LocalAI') return Boolean(user);
     
     return user?.permissions?.menus?.includes(link.id);
   });
