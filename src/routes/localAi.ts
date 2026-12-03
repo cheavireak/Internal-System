@@ -69,48 +69,19 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "query_customers",
-      description:
-        "Search and filter customers across pipeline stages (NewIntegration, SandboxToProduction, Delay, Lost, Expired, SMPP). Use this for finding customers, checking statuses, silent customers, overdue follow-ups, or preparing customer lists.",
+      description: "Filter customers by stage, status, silent flag, sale_owner, keyword, date range, or overdue follow-up.",
       parameters: {
         type: "object",
         properties: {
-          pipeline_stage: {
-            type: "string",
-            enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"],
-            description: "Filter by pipeline stage"
-          },
-          status: {
-            type: "string",
-            description: "Filter by status (e.g., Testing, Completed, Not yet, Live, Delay, Lost, Production)"
-          },
-          is_silent: {
-            type: "boolean",
-            description: "Filter by silent flag (true = Go Silent ticked)"
-          },
-          sale_owner: {
-            type: "string",
-            description: "Filter by sale owner name (partial match)"
-          },
-          search: {
-            type: "string",
-            description: "Search in customer_name, content, feedback_from_customer, tags"
-          },
-          date_from: {
-            type: "string",
-            description: "Start create_date filter in YYYY-MM-DD"
-          },
-          date_to: {
-            type: "string",
-            description: "End create_date filter in YYYY-MM-DD"
-          },
-          overdue_follow_up: {
-            type: "boolean",
-            description: "If true, returns records whose next_follow_up_date is today or earlier"
-          },
-          limit: {
-            type: "number",
-            description: "Max rows to return (default 30, max 100)"
-          }
+          pipeline_stage: { type: "string", enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"] },
+          status: { type: "string" },
+          is_silent: { type: "boolean" },
+          sale_owner: { type: "string" },
+          search: { type: "string" },
+          date_from: { type: "string" },
+          date_to: { type: "string" },
+          overdue_follow_up: { type: "boolean" },
+          limit: { type: "number" }
         }
       }
     }
@@ -119,16 +90,12 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "get_ytd_and_pipeline_summary",
-      description:
-        "Get exact Year-To-Date (YTD) Totals (Total Request, Waiting Start, Active Working, Go Silent, Complete -> Live/Pending/Canceled) and overall stage counts from PostgreSQL.",
+      description: "Get exact YTD Totals (Total Request, Waiting Start, Active Working, Go Silent, Complete -> Live/Pending/Canceled) or Stage Totals.",
       parameters: {
         type: "object",
         properties: {
-          mode: {
-            type: "string",
-            enum: ["ytd_today", "closed_month"],
-            description: "ytd_today (Jan 1 to today) or closed_month (Jan 1 to end of last closed month)"
-          }
+          mode: { type: "string", enum: ["ytd_today", "closed_month"] },
+          view: { type: "string", enum: ["ytd", "stages"] }
         }
       }
     }
@@ -137,33 +104,16 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "query_reports_and_kpi",
-      description: "Query internal_reports or kpi_records tables with optional month (YYYY-MM) and search keyword.",
+      description: "Query internal_reports or kpi_records by month (YYYY-MM) or search keyword.",
       parameters: {
         type: "object",
         required: ["source"],
         properties: {
-          source: {
-            type: "string",
-            enum: ["internal_reports", "kpi_records"],
-            description: "Which table to query"
-          },
-          month: {
-            type: "string",
-            description: "Filter by month YYYY-MM"
-          },
-          search: {
-            type: "string",
-            description: "Keyword search in tasks/problem/company"
-          },
-          resolved_same_day: {
-            type: "string",
-            enum: ["Y", "N"],
-            description: "For kpi_records only: filter by resolved_same_day"
-          },
-          limit: {
-            type: "number",
-            description: "Max rows to return (default 25, max 100)"
-          }
+          source: { type: "string", enum: ["internal_reports", "kpi_records"] },
+          month: { type: "string" },
+          search: { type: "string" },
+          resolved_same_day: { type: "string", enum: ["Y", "N"] },
+          limit: { type: "number" }
         }
       }
     }
@@ -172,31 +122,15 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "query_sms_logs",
-      description: "Query or summarize SMS logs (sender, route, phone_number, sms_parts, time).",
+      description: "Query SMS logs or summarize SMS volume/parts by route or sender.",
       parameters: {
         type: "object",
         properties: {
-          mode: {
-            type: "string",
-            enum: ["list", "summary_by_route", "summary_by_sender"],
-            description: "Return recent rows or aggregated counts/parts by route or sender"
-          },
-          search: {
-            type: "string",
-            description: "Filter by phone_number, sender, route, or content"
-          },
-          date_from: {
-            type: "string",
-            description: "Start date YYYY-MM-DD"
-          },
-          date_to: {
-            type: "string",
-            description: "End date YYYY-MM-DD"
-          },
-          limit: {
-            type: "number",
-            description: "Max rows to return (default 30, max 100)"
-          }
+          mode: { type: "string", enum: ["list", "summary_by_route", "summary_by_sender"] },
+          search: { type: "string" },
+          date_from: { type: "string" },
+          date_to: { type: "string" },
+          limit: { type: "number" }
         }
       }
     }
@@ -205,26 +139,14 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "query_audit_logs",
-      description: "Read recent audit logs (admin only) to inspect who created, updated, moved, or deleted records.",
+      description: "Query recent audit logs (admin only).",
       parameters: {
         type: "object",
         properties: {
-          entity: {
-            type: "string",
-            description: "Optional entity filter (e.g. customer, kpi, internal_report, system)"
-          },
-          action: {
-            type: "string",
-            description: "Optional action filter (e.g. create, update, move, delete, restore)"
-          },
-          search: {
-            type: "string",
-            description: "Search in details or userName"
-          },
-          limit: {
-            type: "number",
-            description: "Max rows to return (default 25, max 100)"
-          }
+          entity: { type: "string" },
+          action: { type: "string" },
+          search: { type: "string" },
+          limit: { type: "number" }
         }
       }
     }
@@ -233,17 +155,13 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "propose_create_customer",
-      description:
-        "Prepare a confirmation preview to create a new customer record. Does NOT write until the user clicks Confirm.",
+      description: "Prepare confirmation card to create a customer.",
       parameters: {
         type: "object",
         required: ["customer_name"],
         properties: {
           customer_name: { type: "string" },
-          pipeline_stage: {
-            type: "string",
-            enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"]
-          },
+          pipeline_stage: { type: "string", enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"] },
           status: { type: "string" },
           type: { type: "string" },
           sale_owner: { type: "string" },
@@ -262,18 +180,14 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "propose_update_customer",
-      description:
-        "Prepare a confirmation preview to update an existing customer (status, stage move, feedback, silent flag, api_requests, follow-up date, etc.). Provide either id or customer_name.",
+      description: "Prepare confirmation card to update a customer by id or customer_name.",
       parameters: {
         type: "object",
         properties: {
-          id: { type: "number", description: "Customer numeric ID" },
-          customer_name: { type: "string", description: "Exact or partial customer name to locate" },
+          id: { type: "number" },
+          customer_name: { type: "string" },
           new_customer_name: { type: "string" },
-          pipeline_stage: {
-            type: "string",
-            enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"]
-          },
+          pipeline_stage: { type: "string", enum: ["NewIntegration", "SandboxToProduction", "Delay", "Lost", "Expired", "SMPP"] },
           status: { type: "string" },
           feedback_from_customer: { type: "string" },
           sale_owner: { type: "string" },
@@ -284,8 +198,7 @@ const OLLAMA_TOOLS = [
           date_to_production: { type: "string" },
           date_have_traffic: { type: "string" },
           api_requests: { type: "number" },
-          is_silent: { type: "boolean" },
-          other: { type: "string" }
+          is_silent: { type: "boolean" }
         }
       }
     }
@@ -294,21 +207,13 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "propose_soft_delete_records",
-      description:
-        "Prepare a confirmation preview to soft-delete 1 to 3 specific records by ID (moves to Trash so they remain recoverable). Never supports bulk delete.",
+      description: "Prepare confirmation card to soft-delete 1 to 3 records by ID.",
       parameters: {
         type: "object",
         required: ["table", "ids"],
         properties: {
-          table: {
-            type: "string",
-            enum: ["customers", "internal_reports", "kpi_records"]
-          },
-          ids: {
-            type: "array",
-            items: { type: "number" },
-            description: "1 to 3 numeric IDs to soft-delete"
-          }
+          table: { type: "string", enum: ["customers", "internal_reports", "kpi_records"] },
+          ids: { type: "array", items: { type: "number" } }
         }
       }
     }
@@ -317,27 +222,22 @@ const OLLAMA_TOOLS = [
     type: "function",
     function: {
       name: "propose_create_report",
-      description: "Prepare a confirmation preview to add a new Internal Report or KPI record.",
+      description: "Prepare confirmation card to add an internal_reports or kpi_records entry.",
       parameters: {
         type: "object",
         required: ["target"],
         properties: {
-          target: {
-            type: "string",
-            enum: ["internal_reports", "kpi_records"]
-          },
-          date: { type: "string", description: "Date YYYY-MM-DD" },
-          action_tasks: { type: "string", description: "For internal_reports" },
-          result: { type: "string", description: "For internal_reports" },
-          company: { type: "string", description: "For kpi_records" },
-          contact_name: { type: "string", description: "For kpi_records" },
-          contact_by: { type: "string", description: "For kpi_records" },
-          problem: { type: "string", description: "For kpi_records" },
-          problem_type: { type: "string", description: "For kpi_records" },
-          response_time: { type: "string", description: "For kpi_records" },
-          resolve_time: { type: "string", description: "For kpi_records" },
-          solution: { type: "string", description: "For kpi_records" },
-          resolved_same_day: { type: "string", enum: ["Y", "N"], description: "For kpi_records" }
+          target: { type: "string", enum: ["internal_reports", "kpi_records"] },
+          date: { type: "string" },
+          action_tasks: { type: "string" },
+          result: { type: "string" },
+          company: { type: "string" },
+          contact_name: { type: "string" },
+          contact_by: { type: "string" },
+          problem: { type: "string" },
+          problem_type: { type: "string" },
+          solution: { type: "string" },
+          resolved_same_day: { type: "string", enum: ["Y", "N"] }
         }
       }
     }
@@ -497,6 +397,7 @@ async function executeTool(
       return { error: "You do not have permission to view dashboard summaries." };
     }
     const mode = args?.mode === "closed_month" ? "closed_month" : "ytd_today";
+    const view = args?.view === "stages" ? "stages" : "ytd";
     const now = new Date();
     const def = getDefaultClosedYtdPeriod(now);
     const periodStart = mode === "closed_month" ? def.periodStart : `${now.getFullYear()}-01-01`;
@@ -505,21 +406,6 @@ async function executeTool(
     const ytd = await computeYtdSummary(periodStart, periodEnd);
     const t = ytd.totals;
     const pct = (n: number, base: number) => (base > 0 ? `${Math.round((n / base) * 100)}%` : "0%");
-
-    collectedTables.push({
-      title: `Year-To-Date Totals (${ytd.periodStart} to ${ytd.periodEnd})`,
-      columns: ["metric", "count", "share", "api_requests"],
-      rows: [
-        { metric: "Total Request", count: t.totalRequest, share: "100%", api_requests: t.apiRequests.total },
-        { metric: "Waiting Start", count: t.waitingStart, share: pct(t.waitingStart, t.totalRequest), api_requests: t.apiRequests.waitingStart },
-        { metric: "Active Working", count: t.activeWorking, share: pct(t.activeWorking, t.totalRequest), api_requests: t.apiRequests.activeWorking },
-        { metric: "Go Silent (Ticked)", count: t.goSilent, share: pct(t.goSilent, t.totalRequest), api_requests: t.apiRequests.goSilent },
-        { metric: "Complete", count: t.complete, share: pct(t.complete, t.totalRequest), api_requests: t.apiRequests.complete },
-        { metric: "Complete -> Live", count: t.live, share: pct(t.live, t.complete), api_requests: t.apiRequests.live },
-        { metric: "Complete -> Pending", count: t.pending, share: pct(t.pending, t.complete), api_requests: t.apiRequests.pending },
-        { metric: "Complete -> Canceled", count: t.canceled, share: pct(t.canceled, t.complete), api_requests: t.apiRequests.canceled }
-      ]
-    });
 
     const stageRows = (await db
       .prepare(
@@ -531,14 +417,32 @@ async function executeTool(
       )
       .all()) as any[];
 
-    collectedTables.push({
-      title: `Pipeline Stage Totals (All Active)`,
-      columns: ["stage", "total"],
-      rows: stageRows
-    });
+    if (view === "stages") {
+      collectedTables.push({
+        title: "Pipeline Stage Totals (All Active)",
+        columns: ["stage", "total"],
+        rows: stageRows
+      });
+    } else {
+      collectedTables.push({
+        title: `Year-To-Date Totals (${ytd.periodStart} to ${ytd.periodEnd})`,
+        columns: ["metric", "count", "share", "api_requests"],
+        rows: [
+          { metric: "Total Request", count: t.totalRequest, share: "100%", api_requests: t.apiRequests.total },
+          { metric: "Waiting Start", count: t.waitingStart, share: pct(t.waitingStart, t.totalRequest), api_requests: t.apiRequests.waitingStart },
+          { metric: "Active Working", count: t.activeWorking, share: pct(t.activeWorking, t.totalRequest), api_requests: t.apiRequests.activeWorking },
+          { metric: "Go Silent (Ticked)", count: t.goSilent, share: pct(t.goSilent, t.totalRequest), api_requests: t.apiRequests.goSilent },
+          { metric: "Complete", count: t.complete, share: pct(t.complete, t.totalRequest), api_requests: t.apiRequests.complete },
+          { metric: "Complete -> Live", count: t.live, share: pct(t.live, t.complete), api_requests: t.apiRequests.live },
+          { metric: "Complete -> Pending", count: t.pending, share: pct(t.pending, t.complete), api_requests: t.apiRequests.pending },
+          { metric: "Complete -> Canceled", count: t.canceled, share: pct(t.canceled, t.complete), api_requests: t.apiRequests.canceled }
+        ]
+      });
+    }
 
     return {
       mode,
+      view,
       periodStart: ytd.periodStart,
       periodEnd: ytd.periodEnd,
       ytdTotals: {
@@ -759,8 +663,12 @@ async function executeTool(
     if (!canAccessStage(user, stage)) {
       return { error: `Permission denied for stage ${stage}.` };
     }
-    const customerName = String(args?.customer_name || "").trim();
+    const customerName = String(args?.customer_name || "").replace(/\s+/g, " ").trim();
     if (!customerName) return { error: "customer_name is required." };
+
+    const existingDup = (await db
+      .prepare("SELECT id, pipeline_stage FROM customers WHERE LOWER(TRIM(customer_name)) = LOWER(?) AND deleted_at IS NULL LIMIT 1")
+      .get(customerName)) as any;
 
     const status = stage === "SandboxToProduction" ? "Live" : String(args?.status || "Testing").trim();
     const today = new Date().toISOString().split("T")[0];
@@ -781,13 +689,14 @@ async function executeTool(
       last_update: today
     };
 
+    const dupNote = existingDup ? ` (Note: "${customerName}" already exists as #${existingDup.id} in ${existingDup.pipeline_stage})` : "";
     const action: PendingAction = {
       id: crypto.randomUUID(),
       userId: user.id,
       userName: user.name,
       type: "create_customer",
       title: `Create Customer: ${payload.customer_name}`,
-      summary: `Add new customer to ${payload.pipeline_stage} with status "${payload.status}".`,
+      summary: `Add new customer to ${payload.pipeline_stage} with status "${payload.status}".${dupNote}`,
       details: payload,
       payload,
       createdAt: Date.now()
@@ -1086,6 +995,449 @@ router.get("/status", authenticate, async (req: any, res) => {
   }
 });
 
+function buildDeterministicReadSummary(toolCallsSummary: Array<{ name: string; result: any }>): string {
+  const parts: string[] = [];
+  for (const item of toolCallsSummary) {
+    const r = item.result;
+    if (!r || r.error) {
+      if (r?.error) parts.push(r.error);
+      continue;
+    }
+    if (item.name === "query_customers") {
+      const stageDesc = Object.entries(r.byStage || {})
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(", ");
+      const statusDesc = Object.entries(r.byStatus || {})
+        .map(([k, v]) => `${k}: ${v}`)
+        .join(", ");
+      const extra: string[] = [];
+      if (stageDesc) extra.push(stageDesc);
+      if (statusDesc) extra.push(`Status (${statusDesc})`);
+      extra.push(`Silent: ${r.silentCount ?? 0}`);
+      if ((r.totalApiRequests ?? 0) > 0) extra.push(`API Requests: ${Number(r.totalApiRequests).toLocaleString()}`);
+      parts.push(`Found ${r.totalMatched ?? 0} customer(s)${extra.length ? ` — ${extra.join(" · ")}` : ""}.`);
+    } else if (item.name === "get_ytd_and_pipeline_summary") {
+      if (r.view === "stages") {
+        const stg = (r.stageCounts || []).map((s: any) => `${s.stage}: ${s.total}`).join(" · ");
+        parts.push(`Active pipeline stages: ${stg}.`);
+      } else {
+        const y = r.ytdTotals || {};
+        parts.push(
+          `YTD (${r.periodStart} to ${r.periodEnd}): ${y.totalRequest ?? 0} Total Requests — ${y.waitingStart ?? 0} Waiting Start, ${y.activeWorking ?? 0} Active Working, ${y.goSilent ?? 0} Go Silent, ${y.complete ?? 0} Complete (${y.live ?? 0} Live, ${y.pending ?? 0} Pending, ${y.canceled ?? 0} Canceled).`
+        );
+      }
+    } else if (item.name === "query_reports_and_kpi") {
+      parts.push(`Found ${r.count ?? 0} record(s).`);
+    } else if (item.name === "query_sms_logs") {
+      if (Array.isArray(r.summary)) {
+        const totalMsgs = r.summary.reduce((acc: number, row: any) => acc + (Number(row.messages) || 0), 0);
+        const totalParts = r.summary.reduce((acc: number, row: any) => acc + (Number(row.total_parts) || 0), 0);
+        parts.push(`SMS summary across ${r.summary.length} group(s): ${totalMsgs.toLocaleString()} messages, ${totalParts.toLocaleString()} total parts.`);
+      } else {
+        parts.push(`Found ${r.count ?? 0} SMS log record(s).`);
+      }
+    } else if (item.name === "query_audit_logs") {
+      parts.push(`Found ${r.count ?? 0} audit log entry(ies).`);
+    }
+  }
+  return parts.join(" ");
+}
+
+function parseCreateCustomerFromText(prompt: string): Record<string, any> | null {
+  const normalized = prompt.replace(/[\t\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  const lower = normalized.toLowerCase();
+
+  // Only match clear create/add customer requests
+  const looksLikeCreateCustomer =
+    /\b(create|add|insert|register|make)\b.{0,28}\b(new\s+)?customer\b/i.test(normalized) ||
+    /\bnew\s+customer\b/i.test(normalized);
+  if (!looksLikeCreateCustomer) return null;
+
+  // Avoid catching questions about customers
+  if (/\b(how many|list|show|find|get|count|who|which)\b/i.test(lower.slice(0, 30))) {
+    return null;
+  }
+
+  let customerName = "";
+
+  // 1. Prefer explicit quoted name or @account handle
+  const explicitNameMatch =
+    /(?:customer\s*name|name)\s*[:=\-]?\s*(?:"([^"]+)"|'([^']+)'|([^\s,;|]+@[^\s,;|]+)|([^,;|]+?)(?=\s*(?:,|;|\b(?:mobile\s*app|web|api|smpp|type|sale|owner|under|note|notes|content|status|stage|pipeline|priority|in\s+new\s+integration|please)\b|$)))/i.exec(
+      normalized
+    );
+  if (explicitNameMatch) {
+    customerName = (explicitNameMatch[1] || explicitNameMatch[2] || explicitNameMatch[3] || explicitNameMatch[4] || "").trim();
+  }
+
+  // 2. Fallback: look right after "create/add (new) customer"
+  if (!customerName) {
+    const afterKeyword =
+      /(?:create|add|insert|register|make)\s+(?:a\s+)?(?:new\s+)?customer\s+(?:called|named)?\s*[:=\-]?\s*(?:"([^"]+)"|'([^']+)'|([^\s,;|]+@[^\s,;|]+)|([^,;|]+?)(?=\s*(?:,|;|\b(?:mobile\s*app|web|api|smpp|type|sale|owner|under|note|notes|content|status|stage|pipeline|priority|in\s+new\s+integration|please)\b|$)))/i.exec(
+        normalized
+      );
+    if (afterKeyword) {
+      customerName = (afterKeyword[1] || afterKeyword[2] || afterKeyword[3] || afterKeyword[4] || "").trim();
+    }
+  }
+
+  // 3. Fallback: any email/handle-like token (e.g. telakhmer_sms@apitest)
+  if (!customerName) {
+    const handleMatch = /\b([a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+)\b/.exec(normalized);
+    if (handleMatch) {
+      customerName = handleMatch[1].trim();
+    }
+  }
+
+  customerName = customerName.replace(/^[:=\-\s]+|[,;:\s]+$/g, "").trim();
+  if (!customerName) return null;
+
+  // Type extraction
+  let type = "";
+  const explicitType = /\btype\s*[:=\-]?\s*([^,;|]+?)(?=\s*(?:,|;|\b(?:sale|owner|note|notes|status|stage|pipeline|priority|please)\b|$))/i.exec(normalized);
+  if (explicitType?.[1]) {
+    type = explicitType[1].trim();
+  } else if (/\bmobile\s*app\b/i.test(normalized)) {
+    type = "Mobile App";
+  } else if (/\bsmpp\b/i.test(normalized)) {
+    type = "SMPP";
+  } else if (/\bweb\s*(app|portal)?\b/i.test(normalized)) {
+    type = "Web";
+  } else if (/\bapi\b/i.test(normalized)) {
+    type = "API";
+  }
+
+  // Sale owner extraction ("sale under Sreyroth", "sale owner: Sreyroth", "sale: Sreyroth")
+  let saleOwner = "";
+  const saleMatch =
+    /\b(?:sale\s*owner|sale\s*under|sales?\s*person|sale|owner)\s*[:=\-]?\s*(?:under\s+)?([a-zA-Z0-9._-]+(?:\s+[a-zA-Z0-9._-]+)?)(?=\s*(?:,|;|\b(?:note|notes|content|feedback|status|stage|pipeline|priority|type|pro|silent|please)\b|$))/i.exec(
+      normalized
+    );
+  if (saleMatch?.[1]) {
+    saleOwner = saleMatch[1].trim();
+  }
+
+  // Pipeline stage extraction (explicit stage phrases take priority over words inside notes)
+  let pipelineStage: string = "NewIntegration";
+  if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*new\s*integration|\bnewintegration\b/i.test(normalized)) {
+    pipelineStage = "NewIntegration";
+  } else if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*(?:sandbox\s*to\s*production|sandboxtoproduction)\b/i.test(normalized)) {
+    pipelineStage = "SandboxToProduction";
+  } else if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*delay(?:ed)?\b/i.test(normalized)) {
+    pipelineStage = "Delay";
+  } else if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*lost\b/i.test(normalized)) {
+    pipelineStage = "Lost";
+  } else if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*expired\b/i.test(normalized)) {
+    pipelineStage = "Expired";
+  } else if (/(?:\bin\b|\bstage\b|\bto\b|\bpipeline\b)\s*[:=\-]?\s*smpp\b/i.test(normalized)) {
+    pipelineStage = "SMPP";
+  }
+
+  // Note / content extraction
+  let content = "";
+  const noteMatch =
+    /\b(?:note|notes|content|remark|remarks|description|feedback)\s*[:=\-]?\s*(.+?)(?=\s*(?:please\s+(?:make|put|add|set|create|keep)|,\s*(?:sale|status|stage|pipeline|type|priority|pro|silent)\b|$))/i.exec(
+      normalized
+    );
+  if (noteMatch?.[1]) {
+    content = noteMatch[1].replace(/[,;\s]+$/g, "").trim();
+  }
+
+  // Status extraction
+  let status = "Testing";
+  const explicitStatus = /\bstatus\s*[:=\-]?\s*(Testing|Completed|Not yet|Lost|Delay|Production|Live)\b/i.exec(normalized);
+  if (pipelineStage === "SandboxToProduction") {
+    status = "Live";
+  } else if (explicitStatus?.[1]) {
+    const rawS = explicitStatus[1].toLowerCase();
+    const map: Record<string, string> = {
+      testing: "Testing",
+      completed: "Completed",
+      "not yet": "Not yet",
+      lost: "Lost",
+      delay: "Delay",
+      production: "Production",
+      live: "Live"
+    };
+    status = map[rawS] || explicitStatus[1];
+  } else if (/\bcompleted\b/i.test(content || normalized)) {
+    status = "Completed";
+  } else if (/\bnot\s*yet\b/i.test(content || normalized)) {
+    status = "Not yet";
+  }
+
+  const isSilent = /\b(is\s*silent|go\s*silent|silent\s*:\s*true)\b/i.test(normalized) && !/\bnot\s*silent\b/i.test(normalized);
+  let priority = "Med";
+  if (/\bpriority\s*[:=\-]?\s*high\b/i.test(normalized)) priority = "High";
+  else if (/\bpriority\s*[:=\-]?\s*low\b/i.test(normalized)) priority = "Low";
+
+  const proAccount = /\bpro\s*(?:account)?\s*[:=\-]?\s*yes\b/i.test(normalized) ? "Yes" : "No";
+
+  return {
+    customer_name: customerName,
+    pipeline_stage: pipelineStage,
+    status,
+    type,
+    sale_owner: saleOwner,
+    content,
+    priority,
+    pro_account: proAccount,
+    is_silent: isSilent
+  };
+}
+
+function getLatestPendingActionForUser(userId: number): PendingAction | null {
+  let latest: PendingAction | null = null;
+  for (const act of pendingActions.values()) {
+    if (act.userId === userId) {
+      if (!latest || act.createdAt > latest.createdAt) {
+        latest = act;
+      }
+    }
+  }
+  return latest;
+}
+
+async function executeConfirmedAction(action: PendingAction, user: any, clientIp: string): Promise<string> {
+  let resultMessage = "";
+
+  if (action.type === "create_customer") {
+    if (!user.is_superadmin && !user.permissions?.can_create) {
+      throw Object.assign(new Error("Create permission denied."), { statusCode: 403 });
+    }
+    const p = action.payload;
+    const stmt = db.prepare(`
+      INSERT INTO customers (
+        create_date, customer_name, type, content, feedback_from_customer,
+        last_update, status, pro_account, sale_owner, pipeline_stage, priority,
+        next_follow_up_date, api_requests, is_silent, is_imported, stage_updated_at
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?)
+    `);
+    const ins = await stmt.run(
+      p.create_date,
+      p.customer_name,
+      p.type,
+      p.content,
+      p.feedback_from_customer,
+      p.last_update,
+      p.status,
+      p.pro_account,
+      p.sale_owner,
+      p.pipeline_stage,
+      p.priority,
+      p.next_follow_up_date,
+      p.api_requests,
+      p.is_silent,
+      new Date().toISOString()
+    );
+    logAction(
+      "create",
+      "customer",
+      String(ins.lastInsertRowid),
+      `Local AI created customer: ${p.customer_name} (${p.pipeline_stage})`,
+      user.id,
+      user.name,
+      clientIp
+    );
+    resultMessage = `Created customer "${p.customer_name}" (#${ins.lastInsertRowid}) in ${p.pipeline_stage} with status "${p.status}".`;
+  } else if (action.type === "update_customer") {
+    if (!user.is_superadmin && !user.permissions?.can_edit) {
+      throw Object.assign(new Error("Edit permission denied."), { statusCode: 403 });
+    }
+    const { id, customer_name, previousStage, updates } = action.payload;
+    const allowedUpdateKeys = [
+      "customer_name", "pipeline_stage", "status", "feedback_from_customer",
+      "sale_owner", "sale_updated", "pro_account", "priority", "other",
+      "next_follow_up_date", "date_to_production", "date_have_traffic",
+      "api_requests", "is_silent"
+    ];
+    const setParts: string[] = [];
+    const values: any[] = [];
+    let idx = 1;
+    for (const [k, v] of Object.entries(updates)) {
+      if (!allowedUpdateKeys.includes(k)) continue;
+      setParts.push(`${k} = $${idx++}`);
+      values.push(v);
+    }
+    setParts.push(`last_update = $${idx++}`);
+    values.push(new Date().toISOString().split("T")[0]);
+
+    if (updates.pipeline_stage && updates.pipeline_stage !== previousStage) {
+      setParts.push(`stage_updated_at = $${idx++}`);
+      values.push(new Date().toISOString());
+    }
+    values.push(id);
+
+    await pool.query(
+      `UPDATE customers SET ${setParts.join(", ")} WHERE id = $${idx} AND deleted_at IS NULL`,
+      values
+    );
+    logAction(
+      updates.pipeline_stage && updates.pipeline_stage !== previousStage ? "move" : "update",
+      "customer",
+      String(id),
+      `Local AI updated customer ${customer_name}: ${action.diff?.map((d) => `${d.field}=${d.after}`).join(", ")}`,
+      user.id,
+      user.name,
+      clientIp
+    );
+    resultMessage = `Updated customer "${customer_name}" (#${id}).`;
+  } else if (action.type === "soft_delete") {
+    if (!user.is_superadmin && !user.permissions?.can_delete) {
+      throw Object.assign(new Error("Delete permission denied."), { statusCode: 403 });
+    }
+    const { table, ids } = action.payload;
+    if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_SOFT_DELETE_IDS) {
+      throw Object.assign(new Error("Invalid soft-delete batch size."), { statusCode: 400 });
+    }
+    const placeholders = ids.map((_: any, i: number) => `$${i + 1}`).join(", ");
+    if (table === "customers") {
+      await pool.query(`UPDATE customers SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
+      logAction("delete", "customer", ids.join(","), `Local AI soft-deleted customer(s): ${ids.join(",")}`, user.id, user.name, clientIp);
+    } else if (table === "internal_reports") {
+      await pool.query(`UPDATE internal_reports SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
+      logAction("delete", "internal_report", ids.join(","), `Local AI soft-deleted internal report(s): ${ids.join(",")}`, user.id, user.name, clientIp);
+    } else if (table === "kpi_records") {
+      await pool.query(`UPDATE kpi_records SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
+      logAction("delete", "kpi", ids.join(","), `Local AI soft-deleted KPI record(s): ${ids.join(",")}`, user.id, user.name, clientIp);
+    }
+    resultMessage = `Moved ${ids.length} record(s) from ${table} to Trash.`;
+  } else if (action.type === "create_internal_report") {
+    const p = action.payload;
+    const ins = await db
+      .prepare("INSERT INTO internal_reports (date, action_tasks, result) VALUES (?, ?, ?)")
+      .run(p.date, p.action_tasks, p.result);
+    logAction("create", "internal_report", String(ins.lastInsertRowid), `Local AI created internal report (${p.date})`, user.id, user.name, clientIp);
+    resultMessage = `Created Internal Report #${ins.lastInsertRowid}.`;
+  } else if (action.type === "create_kpi") {
+    const p = action.payload;
+    const ins = await db
+      .prepare(
+        `INSERT INTO kpi_records (
+          create_date, company, contact_name, contact_by, problem, problem_type,
+          response_time, resolve_time, solution, resolved_same_day
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      )
+      .run(
+        p.create_date, p.company, p.contact_name, p.contact_by, p.problem,
+        p.problem_type, p.response_time, p.resolve_time, p.solution, p.resolved_same_day
+      );
+    logAction("create", "kpi", String(ins.lastInsertRowid), `Local AI created KPI record for ${p.company}`, user.id, user.name, clientIp);
+    resultMessage = `Created KPI record #${ins.lastInsertRowid} for "${p.company}".`;
+  }
+
+  pendingActions.delete(action.id);
+  return resultMessage;
+}
+
+function selectToolsForPrompt(prompt: string) {
+  const lower = prompt.toLowerCase();
+  if (/\b(create|add|insert|register|new)\b.{0,24}\bcustomer\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => ["propose_create_customer", "query_customers"].includes(t.function.name));
+  }
+  if (/\b(update|edit|change|move|mark|tick|untick|set)\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => ["query_customers", "propose_update_customer"].includes(t.function.name));
+  }
+  if (/\b(delete|remove|trash|drop)\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => ["query_customers", "propose_soft_delete_records"].includes(t.function.name));
+  }
+  if (/\b(internal\s*report|kpi)\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => ["query_reports_and_kpi", "propose_create_report"].includes(t.function.name));
+  }
+  if (/\bsms\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => t.function.name === "query_sms_logs");
+  }
+  if (/\baudit\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => t.function.name === "query_audit_logs");
+  }
+  if (/\b(ytd|summary|pipeline|stage)\b/i.test(lower)) {
+    return OLLAMA_TOOLS.filter((t) => ["get_ytd_and_pipeline_summary", "query_customers"].includes(t.function.name));
+  }
+  return OLLAMA_TOOLS;
+}
+
+async function tryFastReadPath(
+  prompt: string,
+  user: any,
+  collectedTables: any[],
+  collectedActions: PendingAction[]
+): Promise<string | null> {
+  const raw = prompt.trim();
+  const lower = raw.toLowerCase();
+
+  // 1. Instant greeting
+  if (/^(hi|hello|hey|good\s*(morning|afternoon|evening)|thanks|thank you|ok|okay)[!.,\s]*$/i.test(raw)) {
+    return `Hello ${user.name}! Ask me to check YTD totals, filter customers, summarize SMS logs, or create/update records.`;
+  }
+
+  // 1b. Fast deterministic create customer (returns real Confirm card instantly without waiting on 1.7B tool calling)
+  const parsedCreate = parseCreateCustomerFromText(raw);
+  if (parsedCreate) {
+    const res = await executeTool("propose_create_customer", parsedCreate, user, collectedTables, collectedActions);
+    if (res?.error) return res.error;
+    return `Prepared new customer "${parsedCreate.customer_name}" (${parsedCreate.pipeline_stage}, status: ${parsedCreate.status}). Review the card below and click Confirm (or reply "Confirm") to save to PostgreSQL.`;
+  }
+
+  // Skip fast-path if prompt asks for mutations or complex analysis
+  if (/\b(create|add|new customer|update|edit|change|move|delete|remove|drop|set|mark|tick|untick|why|explain|analyze|compare|recommend|suggest|write|draft)\b/i.test(lower)) {
+    return null;
+  }
+
+  // 2. YTD summary
+  if (/\b(ytd|year[\s-]*to[\s-]*date|total request)\b/i.test(lower)) {
+    const mode = /\b(closed|last month|nov)\b/i.test(lower) ? "closed_month" : "ytd_today";
+    const res = await executeTool("get_ytd_and_pipeline_summary", { mode, view: "ytd" }, user, collectedTables, collectedActions);
+    return buildDeterministicReadSummary([{ name: "get_ytd_and_pipeline_summary", result: res }]);
+  }
+
+  // 3. Stage counts summary
+  if (/\b(stage\s*(count|total|summary)|pipeline\s*stage)\b/i.test(lower)) {
+    const res = await executeTool("get_ytd_and_pipeline_summary", { view: "stages" }, user, collectedTables, collectedActions);
+    return buildDeterministicReadSummary([{ name: "get_ytd_and_pipeline_summary", result: res }]);
+  }
+
+  // 4. SMS summary
+  if (/\bsms\b/i.test(lower)) {
+    const mode = /\bsender\b/i.test(lower) ? "summary_by_sender" : /\b(route|summary|traffic)\b/i.test(lower) ? "summary_by_route" : "list";
+    const res = await executeTool("query_sms_logs", { mode }, user, collectedTables, collectedActions);
+    return buildDeterministicReadSummary([{ name: "query_sms_logs", result: res }]);
+  }
+
+  // 5. Direct customer filters (Go Silent, overdue follow-up, or stage/status lookup)
+  let stage: string | undefined;
+  if (/\b(new\s*integration|newintegration)\b/i.test(lower)) stage = "NewIntegration";
+  else if (/\b(sandbox|production)\b/i.test(lower)) stage = "SandboxToProduction";
+  else if (/\bdelay(ed)?\b/i.test(lower)) stage = "Delay";
+  else if (/\blost\b/i.test(lower)) stage = "Lost";
+  else if (/\bexpired\b/i.test(lower)) stage = "Expired";
+  else if (/\bsmpp\b/i.test(lower)) stage = "SMPP";
+
+  let status: string | undefined;
+  if (/\btesting\b/i.test(lower)) status = "Testing";
+  else if (/\bcompleted?\b/i.test(lower)) status = "Completed";
+  else if (/\bnot\s*yet\b/i.test(lower)) status = "Not yet";
+  else if (/\blive\b/i.test(lower)) status = "Live";
+
+  const isSilentOnly = /\b(go\s*silent|silent)\b/i.test(lower) && !/\bnot\s*silent\b/i.test(lower);
+  const isOverdue = /\b(overdue|follow[\s-]*up)\b/i.test(lower);
+
+  const looksLikeSimpleFilter =
+    (isSilentOnly || isOverdue || Boolean(stage) || Boolean(status)) &&
+    !/\b(named|called|company|for customer|audit|kpi|report|search)\b/i.test(lower) &&
+    raw.length <= 120;
+
+  if (looksLikeSimpleFilter) {
+    const args: any = { limit: 100 };
+    if (stage) args.pipeline_stage = stage;
+    if (status) args.status = status;
+    if (isSilentOnly) args.is_silent = true;
+    if (isOverdue) args.overdue_follow_up = true;
+    const res = await executeTool("query_customers", args, user, collectedTables, collectedActions);
+    return buildDeterministicReadSummary([{ name: "query_customers", result: res }]);
+  }
+
+  return null;
+}
+
 router.post("/chat", authenticate, async (req: any, res) => {
   cleanupExpiredActions();
   const startedAt = Date.now();
@@ -1099,28 +1451,114 @@ router.post("/chat", authenticate, async (req: any, res) => {
       ? model
       : DEFAULT_OLLAMA_MODEL;
 
-    const todayStr = new Date().toISOString().split("T")[0];
-    const systemPrompt = {
-      role: "system",
-      content: `You are the offline PostgreSQL assistant for this Internal System.
-Today: ${todayStr}. User: ${req.user.name} (${req.user.role}).
-Rules:
-1. Always call database tools for real numbers and records. Never invent or guess counts.
-2. Output clean plain text only: do NOT use ** asterisks, __ underscores, or # markdown headers. Format sections cleanly with "Title:" and "- Label: value".
-3. For create, update, stage move, or soft-delete, call propose_* so the user gets a Confirmation Card. Never claim it is saved before Confirm.`
-    };
-
     const sanitizedHistory = messages
-      .slice(-10)
+      .slice(-8)
       .filter((m: any) => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
       .map((m: any) => ({ role: m.role, content: m.content }));
 
-    const conversation: any[] = [systemPrompt, ...sanitizedHistory];
+    const lastUserMessage = [...sanitizedHistory].reverse().find((m) => m.role === "user")?.content || "";
     const collectedTables: any[] = [];
     const collectedActions: PendingAction[] = [];
 
+    // Handle chat-text confirmation/cancellation for a pending action (e.g. "Yes please create", "Confirm")
+    const isConfirmText = /^(yes|yes\s+please(\s+create|\s+update|\s+save|\s+do\s+it)?|confirm(\s+create\s+customer|\s+update|\s+create)?|proceed|apply|save\s+it|go\s+ahead)[!.,\s]*$/i.test(lastUserMessage.trim());
+    const isCancelText = /^(no|cancel|never\s*mind|stop|abort)[!.,\s]*$/i.test(lastUserMessage.trim());
+
+    if (isConfirmText || isCancelText) {
+      const pending = getLatestPendingActionForUser(req.user.id);
+      if (pending) {
+        if (isCancelText) {
+          pendingActions.delete(pending.id);
+          return res.json({
+            reply: `Cancelled "${pending.title}". No changes were saved.`,
+            durationMs: Date.now() - startedAt,
+            tables: [],
+            pendingActions: [],
+            cancelledActionIds: [pending.id]
+          });
+        }
+        if (pending.type === "soft_delete") {
+          return res.json({
+            reply: "For safety, please click the Confirm button directly on the Trash card above to confirm deletion.",
+            durationMs: Date.now() - startedAt,
+            tables: [],
+            pendingActions: []
+          });
+        }
+        const resultMessage = await executeConfirmedAction(pending, req.user, getClientIp(req));
+        return res.json({
+          reply: resultMessage,
+          durationMs: Date.now() - startedAt,
+          tables: [],
+          pendingActions: [],
+          confirmedActionIds: [pending.id]
+        });
+      }
+
+      // If no pending action existed in memory, recover prior create-customer message from chat history
+      if (isConfirmText) {
+        const priorCreateMsg = [...sanitizedHistory]
+          .reverse()
+          .slice(1)
+          .find((m) => m.role === "user" && parseCreateCustomerFromText(m.content));
+        if (priorCreateMsg) {
+          const parsed = parseCreateCustomerFromText(priorCreateMsg.content)!;
+          const toolRes = await executeTool("propose_create_customer", parsed, req.user, collectedTables, collectedActions);
+          if (toolRes?.error) {
+            return res.json({ reply: toolRes.error, durationMs: Date.now() - startedAt, tables: [], pendingActions: [] });
+          }
+          return res.json({
+            reply: `Prepared "${parsed.customer_name}" (${parsed.pipeline_stage}, status: ${parsed.status}). Click Confirm below to save it to PostgreSQL.`,
+            durationMs: Date.now() - startedAt,
+            tables: [],
+            pendingActions: collectedActions.map((a) => ({
+              id: a.id,
+              type: a.type,
+              title: a.title,
+              summary: a.summary,
+              details: a.details,
+              diff: a.diff,
+              records: a.records
+            }))
+          });
+        }
+      }
+    }
+
+    // Fast deterministic read/create path
+    const fastReply = await tryFastReadPath(lastUserMessage, req.user, collectedTables, collectedActions);
+    if (fastReply !== null) {
+      return res.json({
+        reply: fastReply,
+        durationMs: Date.now() - startedAt,
+        tables: collectedTables.slice(0, 1),
+        pendingActions: collectedActions.map((a) => ({
+          id: a.id,
+          type: a.type,
+          title: a.title,
+          summary: a.summary,
+          details: a.details,
+          diff: a.diff,
+          records: a.records
+        }))
+      });
+    }
+
+    const todayStr = new Date().toISOString().split("T")[0];
+    const systemPrompt = {
+      role: "system",
+      content: `Offline PostgreSQL assistant. Today: ${todayStr}. User: ${req.user.name} (${req.user.role}).
+Rules:
+1. Always call a tool for database lookups or changes. Never pretend to create/update/query in plain text without calling a tool.
+2. When a table is returned, write ONLY 1 short plain summary sentence. Never repeat table rows as text. Never use **, __, #, "Title:", or "Label:".
+3. For create/update/move/soft-delete, call propose_* so a Confirm card is shown.`
+    };
+
+    const conversation: any[] = [systemPrompt, ...sanitizedHistory];
+    const scopedTools = selectToolsForPrompt(lastUserMessage);
     let finalReply = "";
-    const maxRounds = 4;
+    const maxRounds = 3;
+    const needsOpenAnalysis = /\b(why|explain|analyze|compare|recommend|suggest|how)\b/i.test(lastUserMessage);
 
     const cleanReplyText = (raw: string) =>
       raw
@@ -1128,6 +1566,7 @@ Rules:
         .replace(/\*\*/g, "")
         .replace(/__/g, "")
         .replace(/^#{1,6}\s+/gm, "")
+        .replace(/^(Title|Label)\s*:\s*/gim, "")
         .trim();
 
     for (let round = 0; round < maxRounds; round++) {
@@ -1141,11 +1580,11 @@ Rules:
         body: JSON.stringify({
           model: chosenModel,
           messages: conversation,
-          tools: OLLAMA_TOOLS,
+          tools: scopedTools,
           stream: false,
-          keep_alive: "15m",
+          keep_alive: "30m",
           ...(chosenModel.toLowerCase().includes("qwen3") ? { think: false } : {}),
-          options: { temperature: 0, num_ctx: 4096 }
+          options: { temperature: 0, num_ctx: 2048, num_predict: 220 }
         })
       });
       clearTimeout(timer);
@@ -1171,6 +1610,7 @@ Rules:
         break;
       }
 
+      const readToolSummaries: Array<{ name: string; result: any }> = [];
       for (const tc of toolCalls) {
         const fnName = tc?.function?.name;
         let fnArgs: any = tc?.function?.arguments || {};
@@ -1182,10 +1622,28 @@ Rules:
           }
         }
         const toolResult = await executeTool(fnName, fnArgs, req.user, collectedTables, collectedActions);
+        if (!String(fnName || "").startsWith("propose_")) {
+          readToolSummaries.push({ name: fnName, result: toolResult });
+        }
         conversation.push({
           role: "tool",
           content: JSON.stringify(toolResult)
         });
+      }
+
+      if (collectedActions.length > 0) {
+        finalReply = "Action preview ready below. Review the details and click Confirm to apply it.";
+        break;
+      }
+
+      // Skip extra Ollama round-trip for straightforward read queries that already returned a table
+      if (
+        !needsOpenAnalysis &&
+        collectedTables.length > 0 &&
+        readToolSummaries.length > 0
+      ) {
+        finalReply = buildDeterministicReadSummary(readToolSummaries);
+        break;
       }
     }
 
@@ -1198,7 +1656,7 @@ Rules:
     res.json({
       reply: finalReply,
       durationMs: Date.now() - startedAt,
-      tables: collectedTables,
+      tables: collectedTables.slice(0, 1),
       pendingActions: collectedActions.map((a) => ({
         id: a.id,
         type: a.type,
@@ -1214,7 +1672,7 @@ Rules:
     if (err?.name === "AbortError") {
       return res.status(504).json({ error: "Local AI request timed out. Try a smaller model such as qwen2.5:3b." });
     }
-    res.status(500).json({ error: "Could not reach local Ollama. Make sure Ollama is running locally." });
+    res.status(err?.statusCode || 500).json({ error: err?.message || "Could not reach local Ollama. Make sure Ollama is running locally." });
   }
 });
 
@@ -1234,138 +1692,11 @@ router.post("/confirm", authenticate, async (req: any, res) => {
   }
 
   try {
-    let resultMessage = "";
-
-    if (action.type === "create_customer") {
-      if (!req.user.is_superadmin && !req.user.permissions?.can_create) {
-        return res.status(403).json({ error: "Create permission denied." });
-      }
-      const p = action.payload;
-      const stmt = db.prepare(`
-        INSERT INTO customers (
-          create_date, customer_name, type, content, feedback_from_customer,
-          last_update, status, pro_account, sale_owner, pipeline_stage, priority,
-          next_follow_up_date, api_requests, is_silent, is_imported, stage_updated_at
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?)
-      `);
-      const ins = await stmt.run(
-        p.create_date,
-        p.customer_name,
-        p.type,
-        p.content,
-        p.feedback_from_customer,
-        p.last_update,
-        p.status,
-        p.pro_account,
-        p.sale_owner,
-        p.pipeline_stage,
-        p.priority,
-        p.next_follow_up_date,
-        p.api_requests,
-        p.is_silent,
-        new Date().toISOString()
-      );
-      logAction(
-        "create",
-        "customer",
-        String(ins.lastInsertRowid),
-        `Local AI created customer: ${p.customer_name} (${p.pipeline_stage})`,
-        req.user.id,
-        req.user.name,
-        getClientIp(req)
-      );
-      resultMessage = `Created customer "${p.customer_name}" (#${ins.lastInsertRowid}).`;
-    } else if (action.type === "update_customer") {
-      if (!req.user.is_superadmin && !req.user.permissions?.can_edit) {
-        return res.status(403).json({ error: "Edit permission denied." });
-      }
-      const { id, customer_name, previousStage, updates } = action.payload;
-      const allowedUpdateKeys = [
-        "customer_name", "pipeline_stage", "status", "feedback_from_customer",
-        "sale_owner", "sale_updated", "pro_account", "priority", "other",
-        "next_follow_up_date", "date_to_production", "date_have_traffic",
-        "api_requests", "is_silent"
-      ];
-      const setParts: string[] = [];
-      const values: any[] = [];
-      let idx = 1;
-      for (const [k, v] of Object.entries(updates)) {
-        if (!allowedUpdateKeys.includes(k)) continue;
-        setParts.push(`${k} = $${idx++}`);
-        values.push(v);
-      }
-      setParts.push(`last_update = $${idx++}`);
-      values.push(new Date().toISOString().split("T")[0]);
-
-      if (updates.pipeline_stage && updates.pipeline_stage !== previousStage) {
-        setParts.push(`stage_updated_at = $${idx++}`);
-        values.push(new Date().toISOString());
-      }
-      values.push(id);
-
-      await pool.query(
-        `UPDATE customers SET ${setParts.join(", ")} WHERE id = $${idx} AND deleted_at IS NULL`,
-        values
-      );
-      logAction(
-        updates.pipeline_stage && updates.pipeline_stage !== previousStage ? "move" : "update",
-        "customer",
-        String(id),
-        `Local AI updated customer ${customer_name}: ${action.diff?.map((d) => `${d.field}=${d.after}`).join(", ")}`,
-        req.user.id,
-        req.user.name,
-        getClientIp(req)
-      );
-      resultMessage = `Updated customer "${customer_name}" (#${id}).`;
-    } else if (action.type === "soft_delete") {
-      if (!req.user.is_superadmin && !req.user.permissions?.can_delete) {
-        return res.status(403).json({ error: "Delete permission denied." });
-      }
-      const { table, ids } = action.payload;
-      if (!Array.isArray(ids) || ids.length === 0 || ids.length > MAX_SOFT_DELETE_IDS) {
-        return res.status(400).json({ error: "Invalid soft-delete batch size." });
-      }
-      const placeholders = ids.map((_: any, i: number) => `$${i + 1}`).join(", ");
-      if (table === "customers") {
-        await pool.query(`UPDATE customers SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
-        logAction("delete", "customer", ids.join(","), `Local AI soft-deleted customer(s): ${ids.join(",")}`, req.user.id, req.user.name, getClientIp(req));
-      } else if (table === "internal_reports") {
-        await pool.query(`UPDATE internal_reports SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
-        logAction("delete", "internal_report", ids.join(","), `Local AI soft-deleted internal report(s): ${ids.join(",")}`, req.user.id, req.user.name, getClientIp(req));
-      } else if (table === "kpi_records") {
-        await pool.query(`UPDATE kpi_records SET deleted_at = CURRENT_TIMESTAMP WHERE id IN (${placeholders})`, ids);
-        logAction("delete", "kpi", ids.join(","), `Local AI soft-deleted KPI record(s): ${ids.join(",")}`, req.user.id, req.user.name, getClientIp(req));
-      }
-      resultMessage = `Moved ${ids.length} record(s) from ${table} to Trash.`;
-    } else if (action.type === "create_internal_report") {
-      const p = action.payload;
-      const ins = await db
-        .prepare("INSERT INTO internal_reports (date, action_tasks, result) VALUES (?, ?, ?)")
-        .run(p.date, p.action_tasks, p.result);
-      logAction("create", "internal_report", String(ins.lastInsertRowid), `Local AI created internal report (${p.date})`, req.user.id, req.user.name, getClientIp(req));
-      resultMessage = `Created Internal Report #${ins.lastInsertRowid}.`;
-    } else if (action.type === "create_kpi") {
-      const p = action.payload;
-      const ins = await db
-        .prepare(
-          `INSERT INTO kpi_records (
-            create_date, company, contact_name, contact_by, problem, problem_type,
-            response_time, resolve_time, solution, resolved_same_day
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-        )
-        .run(
-          p.create_date, p.company, p.contact_name, p.contact_by, p.problem,
-          p.problem_type, p.response_time, p.resolve_time, p.solution, p.resolved_same_day
-        );
-      logAction("create", "kpi", String(ins.lastInsertRowid), `Local AI created KPI record for ${p.company}`, req.user.id, req.user.name, getClientIp(req));
-      resultMessage = `Created KPI record #${ins.lastInsertRowid} for "${p.company}".`;
-    }
-
-    pendingActions.delete(actionId);
+    const resultMessage = await executeConfirmedAction(action, req.user, getClientIp(req));
     res.json({ success: true, message: resultMessage });
   } catch (err: any) {
     console.error("Local AI confirm error:", err);
-    res.status(500).json({ error: err.message || "Failed to execute confirmed action." });
+    res.status(err?.statusCode || 500).json({ error: err.message || "Failed to execute confirmed action." });
   }
 });
 

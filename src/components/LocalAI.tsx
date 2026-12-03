@@ -47,6 +47,7 @@ function stripMarkdownTokens(text: string): string {
     .replace(/\*\*/g, "")
     .replace(/__/g, "")
     .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^(Title|Label)\s*:\s*/gim, "")
     .trim();
 }
 
@@ -55,21 +56,11 @@ function FormattedAiMessage({ text }: { text: string }) {
   const rawLines = cleaned.split(/\r?\n/);
 
   type Block =
-    | { type: "heading"; text: string }
-    | { type: "kvList"; items: Array<{ label: string; value: string }> }
     | { type: "bullets"; items: string[] }
     | { type: "paragraph"; text: string };
 
   const blocks: Block[] = [];
-  let currentKv: Array<{ label: string; value: string }> = [];
   let currentBullets: string[] = [];
-
-  const flushKv = () => {
-    if (currentKv.length > 0) {
-      blocks.push({ type: "kvList", items: currentKv });
-      currentKv = [];
-    }
-  };
 
   const flushBullets = () => {
     if (currentBullets.length > 0) {
@@ -81,83 +72,28 @@ function FormattedAiMessage({ text }: { text: string }) {
   for (const rawLine of rawLines) {
     const line = rawLine.trim();
     if (!line) {
-      flushKv();
       flushBullets();
       continue;
     }
 
-    // Section heading ending with ":" (e.g., "Stage Counts:" or "YTD Summary:")
-    if (/^[A-Za-z0-9\s/→()-]{2,48}:$/.test(line)) {
-      flushKv();
-      flushBullets();
-      blocks.push({ type: "heading", text: line.slice(0, -1) });
-      continue;
-    }
-
-    // Bullet item "- Label: Value" or "* Label: Value"
-    const bulletKvMatch = /^[-•*]\s+([^:]{1,48}):\s*(.+)$/.exec(line);
-    if (bulletKvMatch) {
-      flushBullets();
-      currentKv.push({ label: bulletKvMatch[1].trim(), value: bulletKvMatch[2].trim() });
-      continue;
-    }
-
-    // Plain bullet "- Some text"
     const bulletMatch = /^[-•*]\s+(.+)$/.exec(line);
     if (bulletMatch) {
-      flushKv();
       currentBullets.push(bulletMatch[1].trim());
       continue;
     }
 
-    // Non-bullet short "Label: Value" line (e.g., "Total Requests: 67")
-    const plainKvMatch = /^([A-Za-z0-9\s/→()-]{2,36}):\s+([^\n]{1,60})$/.exec(line);
-    if (plainKvMatch && !line.endsWith(".")) {
-      flushBullets();
-      currentKv.push({ label: plainKvMatch[1].trim(), value: plainKvMatch[2].trim() });
-      continue;
-    }
-
-    flushKv();
     flushBullets();
     blocks.push({ type: "paragraph", text: line });
   }
 
-  flushKv();
   flushBullets();
 
   return (
-    <div className="space-y-3 text-sm text-gray-800 dark:text-gray-200 leading-relaxed">
+    <div className="space-y-2 text-sm text-gray-800 dark:text-gray-200 leading-relaxed">
       {blocks.map((block, idx) => {
-        if (block.type === "heading") {
-          return (
-            <div key={idx} className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 pt-1">
-              {block.text}
-            </div>
-          );
-        }
-
-        if (block.type === "kvList") {
-          return (
-            <div
-              key={idx}
-              className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/80 divide-y divide-gray-100 dark:divide-gray-700/70 overflow-hidden"
-            >
-              {block.items.map((item, i) => (
-                <div key={i} className="px-3.5 py-2 flex items-center justify-between gap-6">
-                  <span className="text-gray-600 dark:text-gray-300">{item.label}</span>
-                  <span className="font-semibold text-gray-900 dark:text-white tabular-nums text-right">
-                    {item.value}
-                  </span>
-                </div>
-              ))}
-            </div>
-          );
-        }
-
         if (block.type === "bullets") {
           return (
-            <ul key={idx} className="space-y-1.5 pl-4 list-disc text-gray-700 dark:text-gray-300">
+            <ul key={idx} className="space-y-1 pl-4 list-disc text-gray-700 dark:text-gray-300">
               {block.items.map((item, i) => (
                 <li key={i}>{item}</li>
               ))}
@@ -318,6 +254,9 @@ export default function LocalAI() {
           }
         ]);
       } else {
+        const confirmedIds: string[] = Array.isArray(data.confirmedActionIds) ? data.confirmedActionIds : [];
+        const cancelledIds: string[] = Array.isArray(data.cancelledActionIds) ? data.cancelledActionIds : [];
+
         const assistantMsg: ChatMessage = {
           id: `${Date.now()}-a`,
           role: "assistant",
@@ -329,7 +268,31 @@ export default function LocalAI() {
             ? data.pendingActions.map((a: PendingAction) => ({ ...a, status: "pending" }))
             : []
         };
-        setMessages((prev) => [...prev, assistantMsg]);
+
+        setMessages((prev) => {
+          const updatedPrev =
+            confirmedIds.length > 0 || cancelledIds.length > 0
+              ? prev.map((m) =>
+                  !m.pendingActions?.length
+                    ? m
+                    : {
+                        ...m,
+                        pendingActions: m.pendingActions.map((a) =>
+                          confirmedIds.includes(a.id)
+                            ? { ...a, status: "confirmed" as const, resultMessage: data.reply || "Applied successfully." }
+                            : cancelledIds.includes(a.id)
+                              ? { ...a, status: "cancelled" as const, resultMessage: "Cancelled." }
+                              : a
+                        )
+                      }
+                )
+              : prev;
+          return [...updatedPrev, assistantMsg];
+        });
+
+        if (confirmedIds.length > 0) {
+          showToast(data.reply || "Change saved to PostgreSQL", "success");
+        }
       }
     } catch {
       const totalSec = ((Date.now() - clientStart) / 1000).toFixed(1);
@@ -603,7 +566,7 @@ export default function LocalAI() {
                                           ? row[col]
                                             ? "Yes"
                                             : "No"
-                                          : String(row[col] ?? "-")}
+                                          : String(row[col] ?? "-").replace(/\s+/g, " ").trim() || "-"}
                                       </td>
                                     ))}
                                   </tr>
