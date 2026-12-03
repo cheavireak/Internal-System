@@ -408,10 +408,6 @@ async function executeTool(
     const limit = Math.min(Math.max(1, Number(args?.limit) || 30), 100);
     const whereClause = conditions.join(" AND ");
 
-    const countRes = (await db
-      .prepare(`SELECT COUNT(*)::int as total FROM customers WHERE ${whereClause}`)
-      .get(...params)) as any;
-
     const rows = (await db
       .prepare(
         `SELECT id, customer_name, pipeline_stage, status, create_date, last_update,
@@ -439,16 +435,60 @@ async function executeTool(
       feedback: r.feedback_from_customer || ""
     }));
 
+    const summaryRows = (await db
+      .prepare(
+        `SELECT pipeline_stage,
+                CASE WHEN pipeline_stage = 'SandboxToProduction' THEN 'Live' ELSE COALESCE(NULLIF(TRIM(status), ''), 'Not Set') END as status_label,
+                COALESCE(is_silent, false) as is_silent,
+                COUNT(*)::int as cnt,
+                COALESCE(SUM(api_requests), 0)::int as reqs
+         FROM customers
+         WHERE ${whereClause}
+         GROUP BY pipeline_stage, status_label, COALESCE(is_silent, false)`
+      )
+      .all(...params)) as any[];
+
+    let totalMatched = 0;
+    let silentCount = 0;
+    let totalApiRequests = 0;
+    const byStage: Record<string, number> = {};
+    const byStatus: Record<string, number> = {};
+    for (const s of summaryRows) {
+      const cnt = Number(s.cnt) || 0;
+      totalMatched += cnt;
+      totalApiRequests += Number(s.reqs) || 0;
+      if (s.is_silent) silentCount += cnt;
+      const stg = s.pipeline_stage || "Unassigned";
+      byStage[stg] = (byStage[stg] || 0) + cnt;
+      byStatus[s.status_label] = (byStatus[s.status_label] || 0) + cnt;
+    }
+
     collectedTables.push({
-      title: `Customers (${formattedRows.length} of ${countRes?.total || formattedRows.length})`,
+      title: `Customers (${formattedRows.length} of ${totalMatched})`,
       columns: ["id", "customer_name", "pipeline_stage", "status", "create_date", "sale_owner", "next_follow_up_date", "api_requests", "is_silent"],
       rows: formattedRows
     });
 
+    const compactCustomers = formattedRows.slice(0, 20).map((r) => ({
+      id: r.id,
+      name: r.customer_name,
+      stage: r.pipeline_stage,
+      status: r.status,
+      create_date: r.create_date,
+      sale_owner: r.sale_owner,
+      next_follow_up: r.next_follow_up_date,
+      api_requests: r.api_requests,
+      is_silent: r.is_silent
+    }));
+
     return {
-      totalMatched: countRes?.total || formattedRows.length,
-      returned: formattedRows.length,
-      customers: formattedRows
+      totalMatched,
+      silentCount,
+      totalApiRequests,
+      byStage,
+      byStatus,
+      returnedInTable: formattedRows.length,
+      sampleCustomers: compactCustomers
     };
   }
 
@@ -463,6 +503,24 @@ async function executeTool(
     const periodEnd = mode === "closed_month" ? def.periodEnd : normalizeDateStr(now) || `${now.getFullYear()}-12-31`;
 
     const ytd = await computeYtdSummary(periodStart, periodEnd);
+    const t = ytd.totals;
+    const pct = (n: number, base: number) => (base > 0 ? `${Math.round((n / base) * 100)}%` : "0%");
+
+    collectedTables.push({
+      title: `Year-To-Date Totals (${ytd.periodStart} to ${ytd.periodEnd})`,
+      columns: ["metric", "count", "share", "api_requests"],
+      rows: [
+        { metric: "Total Request", count: t.totalRequest, share: "100%", api_requests: t.apiRequests.total },
+        { metric: "Waiting Start", count: t.waitingStart, share: pct(t.waitingStart, t.totalRequest), api_requests: t.apiRequests.waitingStart },
+        { metric: "Active Working", count: t.activeWorking, share: pct(t.activeWorking, t.totalRequest), api_requests: t.apiRequests.activeWorking },
+        { metric: "Go Silent (Ticked)", count: t.goSilent, share: pct(t.goSilent, t.totalRequest), api_requests: t.apiRequests.goSilent },
+        { metric: "Complete", count: t.complete, share: pct(t.complete, t.totalRequest), api_requests: t.apiRequests.complete },
+        { metric: "Complete -> Live", count: t.live, share: pct(t.live, t.complete), api_requests: t.apiRequests.live },
+        { metric: "Complete -> Pending", count: t.pending, share: pct(t.pending, t.complete), api_requests: t.apiRequests.pending },
+        { metric: "Complete -> Canceled", count: t.canceled, share: pct(t.canceled, t.complete), api_requests: t.apiRequests.canceled }
+      ]
+    });
+
     const stageRows = (await db
       .prepare(
         `SELECT COALESCE(pipeline_stage, 'Unassigned') as stage, COUNT(*)::int as total
@@ -474,7 +532,7 @@ async function executeTool(
       .all()) as any[];
 
     collectedTables.push({
-      title: `Stage Totals (${periodStart} to ${periodEnd})`,
+      title: `Pipeline Stage Totals (All Active)`,
       columns: ["stage", "total"],
       rows: stageRows
     });
@@ -483,7 +541,17 @@ async function executeTool(
       mode,
       periodStart: ytd.periodStart,
       periodEnd: ytd.periodEnd,
-      ytdTotals: ytd.totals,
+      ytdTotals: {
+        totalRequest: t.totalRequest,
+        waitingStart: t.waitingStart,
+        activeWorking: t.activeWorking,
+        goSilent: t.goSilent,
+        complete: t.complete,
+        live: t.live,
+        pending: t.pending,
+        canceled: t.canceled,
+        totalApiRequests: t.apiRequests.total
+      },
       stageCounts: stageRows
     };
   }
@@ -1020,6 +1088,7 @@ router.get("/status", authenticate, async (req: any, res) => {
 
 router.post("/chat", authenticate, async (req: any, res) => {
   cleanupExpiredActions();
+  const startedAt = Date.now();
   try {
     const { messages, model } = req.body || {};
     if (!Array.isArray(messages) || messages.length === 0) {
@@ -1033,17 +1102,16 @@ router.post("/chat", authenticate, async (req: any, res) => {
     const todayStr = new Date().toISOString().split("T")[0];
     const systemPrompt = {
       role: "system",
-      content: `You are the private offline AI assistant inside an Internal System backed by PostgreSQL.
-Today's date is ${todayStr}. Current signed-in user: ${req.user.name} (role: ${req.user.role}).
+      content: `You are the offline PostgreSQL assistant for this Internal System.
+Today: ${todayStr}. User: ${req.user.name} (${req.user.role}).
 Rules:
-1. NEVER invent customer names, counts, dates, or statuses. Always call the database tools first to get real data.
-2. When summarizing numbers, quote exact counts returned by the tools.
-3. For create, update, stage move, or soft-delete requests, call the propose_* tool so the user gets a Confirmation Card. Never claim a write happened until the user clicks Confirm.
-4. Keep answers concise, structured, and helpful.`
+1. Always call database tools for real numbers and records. Never invent or guess counts.
+2. Output clean plain text only: do NOT use ** asterisks, __ underscores, or # markdown headers. Format sections cleanly with "Title:" and "- Label: value".
+3. For create, update, stage move, or soft-delete, call propose_* so the user gets a Confirmation Card. Never claim it is saved before Confirm.`
     };
 
     const sanitizedHistory = messages
-      .slice(-14)
+      .slice(-10)
       .filter((m: any) => m && ["user", "assistant"].includes(m.role) && typeof m.content === "string")
       .map((m: any) => ({ role: m.role, content: m.content }));
 
@@ -1053,6 +1121,14 @@ Rules:
 
     let finalReply = "";
     const maxRounds = 4;
+
+    const cleanReplyText = (raw: string) =>
+      raw
+        .replace(/<think>[\s\S]*?<\/think>/gi, "")
+        .replace(/\*\*/g, "")
+        .replace(/__/g, "")
+        .replace(/^#{1,6}\s+/gm, "")
+        .trim();
 
     for (let round = 0; round < maxRounds; round++) {
       const controller = new AbortController();
@@ -1067,8 +1143,9 @@ Rules:
           messages: conversation,
           tools: OLLAMA_TOOLS,
           stream: false,
+          keep_alive: "15m",
           ...(chosenModel.toLowerCase().includes("qwen3") ? { think: false } : {}),
-          options: { temperature: 0.1 }
+          options: { temperature: 0, num_ctx: 4096 }
         })
       });
       clearTimeout(timer);
@@ -1090,7 +1167,7 @@ Rules:
 
       const toolCalls = assistantMsg.tool_calls;
       if (!Array.isArray(toolCalls) || toolCalls.length === 0) {
-        finalReply = String(assistantMsg.content || "").replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+        finalReply = cleanReplyText(String(assistantMsg.content || ""));
         break;
       }
 
@@ -1113,13 +1190,14 @@ Rules:
     }
 
     if (!finalReply && collectedActions.length > 0) {
-      finalReply = "I prepared the action preview below. Review the details and click Confirm to apply it.";
+      finalReply = "Action preview ready below. Review the details and click Confirm to apply it.";
     } else if (!finalReply && collectedTables.length > 0) {
       finalReply = "Here is the data retrieved from PostgreSQL.";
     }
 
     res.json({
       reply: finalReply,
+      durationMs: Date.now() - startedAt,
       tables: collectedTables,
       pendingActions: collectedActions.map((a) => ({
         id: a.id,

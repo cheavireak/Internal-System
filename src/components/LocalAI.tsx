@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { Bot, Send, Download, Check, X, RefreshCw, Trash2, Copy, AlertTriangle, Terminal, User } from "lucide-react";
+import { Bot, Send, Download, Check, X, RefreshCw, Trash2, Copy, AlertTriangle, Terminal, User, Loader2 } from "lucide-react";
 import * as xlsx from "xlsx";
 import { useToast } from "../contexts/ToastContext";
 
@@ -25,10 +25,15 @@ interface ChatMessage {
   id: string;
   role: "user" | "assistant";
   content: string;
+  durationSec?: string;
+  modelName?: string;
   tables?: TableResult[];
   pendingActions?: PendingAction[];
   isError?: boolean;
 }
+
+export const LOCAL_AI_MESSAGES_KEY = "local_ai_messages_v1";
+const LOCAL_AI_MODEL_KEY = "local_ai_model_v1";
 
 const QUICK_PROMPTS = [
   "Show YTD summary and Go Silent count",
@@ -37,18 +42,186 @@ const QUICK_PROMPTS = [
   "Summarize SMS traffic by route"
 ];
 
+function stripMarkdownTokens(text: string): string {
+  return text
+    .replace(/\*\*/g, "")
+    .replace(/__/g, "")
+    .replace(/^#{1,6}\s+/gm, "")
+    .trim();
+}
+
+function FormattedAiMessage({ text }: { text: string }) {
+  const cleaned = stripMarkdownTokens(text);
+  const rawLines = cleaned.split(/\r?\n/);
+
+  type Block =
+    | { type: "heading"; text: string }
+    | { type: "kvList"; items: Array<{ label: string; value: string }> }
+    | { type: "bullets"; items: string[] }
+    | { type: "paragraph"; text: string };
+
+  const blocks: Block[] = [];
+  let currentKv: Array<{ label: string; value: string }> = [];
+  let currentBullets: string[] = [];
+
+  const flushKv = () => {
+    if (currentKv.length > 0) {
+      blocks.push({ type: "kvList", items: currentKv });
+      currentKv = [];
+    }
+  };
+
+  const flushBullets = () => {
+    if (currentBullets.length > 0) {
+      blocks.push({ type: "bullets", items: currentBullets });
+      currentBullets = [];
+    }
+  };
+
+  for (const rawLine of rawLines) {
+    const line = rawLine.trim();
+    if (!line) {
+      flushKv();
+      flushBullets();
+      continue;
+    }
+
+    // Section heading ending with ":" (e.g., "Stage Counts:" or "YTD Summary:")
+    if (/^[A-Za-z0-9\s/→()-]{2,48}:$/.test(line)) {
+      flushKv();
+      flushBullets();
+      blocks.push({ type: "heading", text: line.slice(0, -1) });
+      continue;
+    }
+
+    // Bullet item "- Label: Value" or "* Label: Value"
+    const bulletKvMatch = /^[-•*]\s+([^:]{1,48}):\s*(.+)$/.exec(line);
+    if (bulletKvMatch) {
+      flushBullets();
+      currentKv.push({ label: bulletKvMatch[1].trim(), value: bulletKvMatch[2].trim() });
+      continue;
+    }
+
+    // Plain bullet "- Some text"
+    const bulletMatch = /^[-•*]\s+(.+)$/.exec(line);
+    if (bulletMatch) {
+      flushKv();
+      currentBullets.push(bulletMatch[1].trim());
+      continue;
+    }
+
+    // Non-bullet short "Label: Value" line (e.g., "Total Requests: 67")
+    const plainKvMatch = /^([A-Za-z0-9\s/→()-]{2,36}):\s+([^\n]{1,60})$/.exec(line);
+    if (plainKvMatch && !line.endsWith(".")) {
+      flushBullets();
+      currentKv.push({ label: plainKvMatch[1].trim(), value: plainKvMatch[2].trim() });
+      continue;
+    }
+
+    flushKv();
+    flushBullets();
+    blocks.push({ type: "paragraph", text: line });
+  }
+
+  flushKv();
+  flushBullets();
+
+  return (
+    <div className="space-y-3 text-sm text-gray-800 dark:text-gray-200 leading-relaxed">
+      {blocks.map((block, idx) => {
+        if (block.type === "heading") {
+          return (
+            <div key={idx} className="text-xs font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400 pt-1">
+              {block.text}
+            </div>
+          );
+        }
+
+        if (block.type === "kvList") {
+          return (
+            <div
+              key={idx}
+              className="rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800/80 divide-y divide-gray-100 dark:divide-gray-700/70 overflow-hidden"
+            >
+              {block.items.map((item, i) => (
+                <div key={i} className="px-3.5 py-2 flex items-center justify-between gap-6">
+                  <span className="text-gray-600 dark:text-gray-300">{item.label}</span>
+                  <span className="font-semibold text-gray-900 dark:text-white tabular-nums text-right">
+                    {item.value}
+                  </span>
+                </div>
+              ))}
+            </div>
+          );
+        }
+
+        if (block.type === "bullets") {
+          return (
+            <ul key={idx} className="space-y-1.5 pl-4 list-disc text-gray-700 dark:text-gray-300">
+              {block.items.map((item, i) => (
+                <li key={i}>{item}</li>
+              ))}
+            </ul>
+          );
+        }
+
+        return <p key={idx}>{block.text}</p>;
+      })}
+    </div>
+  );
+}
+
 export default function LocalAI() {
   const { showToast } = useToast();
   const [connected, setConnected] = useState<boolean>(false);
   const [statusError, setStatusError] = useState<string>("");
   const [models, setModels] = useState<string[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>("qwen2.5:7b");
+  const [selectedModel, setSelectedModel] = useState<string>(() => {
+    return localStorage.getItem(LOCAL_AI_MODEL_KEY) || "qwen3:1.7b";
+  });
   const [checkingStatus, setCheckingStatus] = useState<boolean>(true);
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [messages, setMessages] = useState<ChatMessage[]>(() => {
+    try {
+      const saved = localStorage.getItem(LOCAL_AI_MESSAGES_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed)) return parsed;
+      }
+    } catch {
+      // ignore corrupted storage
+    }
+    return [];
+  });
   const [input, setInput] = useState<string>("");
   const [isSending, setIsSending] = useState<boolean>(false);
+  const [elapsedSec, setElapsedSec] = useState<string>("0.0");
   const [busyActionId, setBusyActionId] = useState<string | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      const toStore = messages.slice(-40);
+      localStorage.setItem(LOCAL_AI_MESSAGES_KEY, JSON.stringify(toStore));
+    } catch {
+      // ignore storage quota issues
+    }
+  }, [messages]);
+
+  useEffect(() => {
+    if (selectedModel) {
+      localStorage.setItem(LOCAL_AI_MODEL_KEY, selectedModel);
+    }
+  }, [selectedModel]);
+
+  useEffect(() => {
+    if (!isSending) return;
+    const start = Date.now();
+    setElapsedSec("0.0");
+    const interval = setInterval(() => {
+      setElapsedSec(((Date.now() - start) / 1000).toFixed(1));
+    }, 100);
+    return () => clearInterval(interval);
+  }, [isSending]);
 
   const checkStatus = useCallback(async () => {
     setCheckingStatus(true);
@@ -61,8 +234,8 @@ export default function LocalAI() {
       setStatusError(data.error || "");
       const list = Array.isArray(data.models) ? data.models : [];
       setModels(list);
-      if (data.defaultModel) {
-        setSelectedModel((prev) => (list.includes(prev) ? prev : data.defaultModel));
+      if (list.length > 0) {
+        setSelectedModel((prev) => (list.includes(prev) ? prev : (data.defaultModel || list[0])));
       }
     } catch {
       setConnected(false);
@@ -89,6 +262,11 @@ export default function LocalAI() {
     }
   };
 
+  const handleClearChat = () => {
+    setMessages([]);
+    localStorage.removeItem(LOCAL_AI_MESSAGES_KEY);
+  };
+
   const handleExportTable = (table: TableResult) => {
     const ws = xlsx.utils.json_to_sheet(table.rows);
     const wb = xlsx.utils.book_new();
@@ -110,6 +288,7 @@ export default function LocalAI() {
     setMessages(nextHistory);
     if (!textOverride) setInput("");
     setIsSending(true);
+    const clientStart = Date.now();
 
     try {
       const res = await fetch("/api/ai/chat", {
@@ -125,6 +304,8 @@ export default function LocalAI() {
       });
 
       const data = await res.json();
+      const totalSec = (((typeof data.durationMs === "number" ? data.durationMs : Date.now() - clientStart)) / 1000).toFixed(1);
+
       if (!res.ok) {
         setMessages((prev) => [
           ...prev,
@@ -132,6 +313,7 @@ export default function LocalAI() {
             id: `${Date.now()}-err`,
             role: "assistant",
             content: data.error || "Local AI failed to process the request.",
+            durationSec: totalSec,
             isError: true
           }
         ]);
@@ -140,6 +322,8 @@ export default function LocalAI() {
           id: `${Date.now()}-a`,
           role: "assistant",
           content: data.reply || "",
+          durationSec: totalSec,
+          modelName: selectedModel,
           tables: Array.isArray(data.tables) ? data.tables : [],
           pendingActions: Array.isArray(data.pendingActions)
             ? data.pendingActions.map((a: PendingAction) => ({ ...a, status: "pending" }))
@@ -148,12 +332,14 @@ export default function LocalAI() {
         setMessages((prev) => [...prev, assistantMsg]);
       }
     } catch {
+      const totalSec = ((Date.now() - clientStart) / 1000).toFixed(1);
       setMessages((prev) => [
         ...prev,
         {
           id: `${Date.now()}-err`,
           role: "assistant",
           content: "Network error reaching backend /api/ai/chat.",
+          durationSec: totalSec,
           isError: true
         }
       ]);
@@ -207,12 +393,12 @@ export default function LocalAI() {
   };
 
   return (
-    <div className="max-w-6xl mx-auto flex flex-col h-[calc(100vh-4rem)]">
+    <div className="w-full max-w-none flex flex-col h-[calc(100vh-3.5rem)]">
       {/* Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4">
         <div>
           <h1 className="text-2xl font-bold text-gray-900 dark:text-white tracking-tight">Local AI Assistant</h1>
-          <p className="text-sm text-gray-500 dark:text-gray-400 mt-1">
+          <p className="text-sm text-gray-500 dark:text-gray-400 mt-0.5">
             Offline PostgreSQL query, analysis, and confirmed edits via local Ollama.
           </p>
         </div>
@@ -252,7 +438,7 @@ export default function LocalAI() {
           {messages.length > 0 && (
             <button
               type="button"
-              onClick={() => setMessages([])}
+              onClick={handleClearChat}
               className="px-3 py-1.5 rounded-lg border border-gray-200 dark:border-gray-700 bg-white dark:bg-gray-800 text-xs font-medium text-gray-600 dark:text-gray-300 hover:text-red-600 dark:hover:text-red-400 flex items-center gap-1.5"
             >
               <Trash2 className="w-3.5 h-3.5" />
@@ -278,12 +464,12 @@ export default function LocalAI() {
               <div className="mt-3 grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Recommended (8+ GB RAM / GPU)</div>
-                    <code className="text-xs font-mono text-gray-900 dark:text-gray-100">ollama pull qwen2.5:7b</code>
+                    <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Lightweight (Fast on CPU)</div>
+                    <code className="text-xs font-mono text-gray-900 dark:text-gray-100">ollama pull qwen3:1.7b</code>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopyCommand("ollama pull qwen2.5:7b")}
+                    onClick={() => handleCopyCommand("ollama pull qwen3:1.7b")}
                     className="p-1.5 text-gray-500 hover:text-indigo-600 dark:hover:text-indigo-400"
                     title="Copy command"
                   >
@@ -293,12 +479,12 @@ export default function LocalAI() {
 
                 <div className="p-3 rounded-lg bg-gray-50 dark:bg-gray-900 border border-gray-200 dark:border-gray-700 flex items-center justify-between gap-2">
                   <div>
-                    <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Lighter / CPU-Only PCs</div>
-                    <code className="text-xs font-mono text-gray-900 dark:text-gray-100">ollama pull qwen2.5:3b</code>
+                    <div className="text-xs font-medium text-gray-500 dark:text-gray-400">Stronger Tool Calling (8+ GB RAM / GPU)</div>
+                    <code className="text-xs font-mono text-gray-900 dark:text-gray-100">ollama pull qwen2.5:7b</code>
                   </div>
                   <button
                     type="button"
-                    onClick={() => handleCopyCommand("ollama pull qwen2.5:3b")}
+                    onClick={() => handleCopyCommand("ollama pull qwen2.5:7b")}
                     className="p-1.5 text-gray-500 hover:text-indigo-600 dark:hover:text-indigo-400"
                     title="Copy command"
                   >
@@ -311,7 +497,7 @@ export default function LocalAI() {
         </div>
       )}
 
-      {/* Main Chat Surface */}
+      {/* Main Chat Surface (Full Width Spacious Panel) */}
       <div className="flex-1 min-h-0 flex flex-col bg-white dark:bg-gray-800 rounded-xl border border-gray-200 dark:border-gray-700 shadow-sm overflow-hidden">
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
           {messages.length === 0 ? (
@@ -346,18 +532,22 @@ export default function LocalAI() {
                   </div>
                 )}
 
-                <div className={`max-w-[85%] space-y-3 ${msg.role === "user" ? "items-end flex flex-col" : "flex-1"}`}>
+                <div className={`space-y-3 ${msg.role === "user" ? "max-w-[75%] items-end flex flex-col" : "flex-1 min-w-0"}`}>
                   {msg.content && (
                     <div
-                      className={`px-4 py-3 rounded-xl text-sm whitespace-pre-wrap leading-relaxed ${
+                      className={`px-5 py-4 rounded-xl text-sm ${
                         msg.role === "user"
-                          ? "bg-indigo-600 text-white"
+                          ? "bg-indigo-600 text-white whitespace-pre-wrap leading-relaxed"
                           : msg.isError
-                            ? "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800"
-                            : "bg-gray-50 dark:bg-gray-900/60 text-gray-800 dark:text-gray-200 border border-gray-200 dark:border-gray-700"
+                            ? "bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800 whitespace-pre-wrap"
+                            : "bg-gray-50/70 dark:bg-gray-900/50 border border-gray-200 dark:border-gray-700"
                       }`}
                     >
-                      {msg.content}
+                      {msg.role === "assistant" && !msg.isError ? (
+                        <FormattedAiMessage text={msg.content} />
+                      ) : (
+                        msg.content
+                      )}
                     </div>
                   )}
 
@@ -387,7 +577,7 @@ export default function LocalAI() {
                             No matching records found.
                           </div>
                         ) : (
-                          <div className="overflow-x-auto max-h-72">
+                          <div className="overflow-x-auto max-h-80">
                             <table className="min-w-full divide-y divide-gray-200 dark:divide-gray-700 text-xs">
                               <thead className="bg-gray-50 dark:bg-gray-900/80 sticky top-0">
                                 <tr>
@@ -515,6 +705,12 @@ export default function LocalAI() {
                         )}
                       </div>
                     ))}
+
+                  {msg.role === "assistant" && msg.durationSec && (
+                    <div className="text-[11px] text-gray-400 dark:text-gray-500 tabular-nums pl-1">
+                      {msg.durationSec}s{msg.modelName ? ` · ${msg.modelName}` : ""}
+                    </div>
+                  )}
                 </div>
 
                 {msg.role === "user" && (
@@ -527,11 +723,15 @@ export default function LocalAI() {
           )}
 
           {isSending && (
-            <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-gray-400">
-              <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+            <div className="flex items-center gap-3">
+              <div className="w-8 h-8 rounded-lg bg-indigo-50 dark:bg-indigo-900/40 text-indigo-600 dark:text-indigo-400 flex items-center justify-center shrink-0">
                 <Bot className="w-4 h-4" />
               </div>
-              <span>Thinking locally with {selectedModel}...</span>
+              <div className="inline-flex items-center gap-2.5 px-4 py-2.5 rounded-xl border border-gray-200 dark:border-gray-700 bg-gray-50 dark:bg-gray-900/50 text-xs text-gray-600 dark:text-gray-300">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-indigo-600 dark:text-indigo-400" />
+                <span>Thinking locally with {selectedModel}...</span>
+                <span className="font-semibold text-indigo-600 dark:text-indigo-400 tabular-nums">{elapsedSec}s</span>
+              </div>
             </div>
           )}
           <div ref={bottomRef} />
